@@ -21,17 +21,27 @@ SampleSlice is a full-stack application for managing an educational restaurant b
 
 ```mermaid
 flowchart LR
-  B[Student or professor browser] --> UI[React and TypeScript UI]
-  UI --> API[Hono API on Cloudflare Worker]
-  API --> D1[(Cloudflare D1)]
-  API -->|Professor downloads RFI| F[External FORTRAN simulation]
-  F -->|FR.LST output| UI
-  UI -->|Professor previews and confirms| API
-  D1 --> API
-  API -->|Imported results| UI
+  subgraph Core[Authenticated SampleSlice application]
+    S[Student browser] --> UI[React + TypeScript frontend]
+    P[Professor browser] --> UI
+    UI --> API[Hono API on Cloudflare Worker]
+    API --> D1[(D1 relational database)]
+    API --> RFI[RFI generator]
+    RFI --> F[External legacy FORTRAN simulation]
+    F --> L[FR.LST output]
+    L --> IMP[FR.LST parser/import preview]
+    IMP --> API
+    API --> DASH[Results Dashboard + Leaderboard]
+  end
+  subgraph Audience[Public audience presentation layer]
+    PD1[(Presentation D1)] --> PW[Presentation Worker]
+    PW -->|GET /api/public/published-results| DEMO[Student-only QR Demo Mode]
+    DEMO --> DASH
+  end
+  D1 -. authenticated data only .-> DASH
 ```
 
-The public demo follows a separate path: it uses bundled, parsed Q1–Q5 results and browser-session drafts, without retrieving or writing authenticated data.
+The public demo is a separate presentation client. It keeps drafts in browser storage and retrieves only the student-visible published feed from the presentation Worker.
 
 | Layer | Implementation and reason | Trade-off |
 | --- | --- | --- |
@@ -78,13 +88,21 @@ Responsive layouts, semantic labels, keyboard focus styles, a skip link, status/
 4. Open **Leaderboard** to compare released results. An authenticated student sees the imported dashboard for their own team. Import confirmation makes results available; there is no separate publish button.
 5. A dedicated presentation environment can expose **Reset Presentation** to an authenticated professor when its protected reset snapshot is installed; the normal Worker does not register that endpoint.
 
+### End-to-end example
+
+For Q2, a student edits and submits decisions, the professor reviews submissions and generates RFI files, and the external FORTRAN program processes them. The professor previews and confirms the resulting FR.LST import; SampleSlice stores the printed metrics and menu results, making the Student Results Dashboard and Leaderboard available. During a presentation, audience browsers refresh the published-results feed and see the same student-visible Q2 results without access to the authenticated workflow.
+
 ## Public Demo Mode
 
 Open [Try Demo Mode](https://restaurant-simulation-app-staging.sampleslice.workers.dev/demo), or choose **Try Demo Mode** on the staging sign-in page. No account is required. The route opens directly to a student Results Dashboard for **Team 1: Demo Bistro**; professor controls are not available.
 
-The demo offers Q1–Q5 results, five-team leaderboards, and editable Q5 decisions. Its figures are bundled from parsed historical Q1–Q5 listings; original private files are not included. Decisions are saved in the visitor's browser session, and validation uses the application's existing rules with additional checks for complete, correctly formatted demo drafts. The floating toolbar shows the team and quarter and provides **Reset Demo** and **Exit Demo**. Quarter and leaderboard selections persist within the browser session.
+The demo offers Q1–Q5 results, five-team leaderboards, and editable Q5 decisions. Results are read from the presentation Worker's `GET /api/public/published-results` endpoint, so the audience sees currently published quarters rather than private files or a copied database. Decisions are saved in the visitor's browser session, and validation uses the application's existing rules with additional checks for complete, correctly formatted demo drafts. The floating toolbar shows the team and quarter and provides **Reset Demo** and **Exit Demo**. Quarter and leaderboard selections persist within the browser session.
 
 **Demo edits never submit decisions, generate RFI files, write to D1, run FORTRAN, or recalculate results and rankings.** Reset clears the browser's demo draft and selections. The demo uses a separate frontend provider and does not need authenticated API calls. Its mobile layout is designed for a QR-code audience; physical-device testing is still recommended.
+
+### Published-results synchronization
+
+The presentation workflow begins with published Q1 results. After a professor imports and confirms Q2 FR.LST, the presentation database contains Q2 results and the read-only endpoint exposes only student-visible metrics, menu results, and five-firm rankings for complete rounds. Audience browsers refresh the endpoint and can then select Q2. Presentation reset removes Q2 from the feed, returning the audience to Q1-only after refresh. The endpoint accepts no writes, exposes no credentials or professor controls, and is not an import or RFI-generation API.
 
 ## Cloudflare environments
 
@@ -174,9 +192,50 @@ All paths are relative to the application origin. Student and professor routes r
 | `GET /api/professor/submissions` | Team and round submission statuses |
 | `GET /api/professor/rfi/:round`, `GET /api/professor/rfi/:round/:teamId` | Export roster and individual RFI download |
 | `POST /api/professor/import/:round/preview`, `POST /api/professor/import/:round/confirm` | Validate, preview, and import an FR.LST file |
+| `GET /api/public/published-results` | Read-only student-visible results for complete published presentation rounds |
 | `GET /api/professor/presentation/status`, `POST /api/professor/presentation/reset` | Dedicated presentation entry points only; protected reset status and confirmation |
 
 The five migrations define the six core tables above plus `AuthSession`, `LoginRateLimit`, `SimulationResultImport`, and `MenuItemResult`. Dedicated presentation snapshot tables are installed separately for reset; they are not part of the normal application migrations. `MenuItemResult` may link to a matching decision slot, but baseline or unmatched results remain available. See `db/migrations/` for constraints and indexes.
+
+### Relational model
+
+```mermaid
+erDiagram
+  Team ||--o{ User : assigns
+  Team ||--o{ TeamDecision : owns
+  TeamDecision ||--o{ MenuItemDecision : contains
+  MenuItem ||--o{ MenuItemDecision : selected
+  Team ||--o{ TeamMetrics : receives
+  TeamMetrics ||--o{ MenuItemResult : contains
+  TeamDecision { INTEGER TeamID PK INTEGER RoundNumber PK TEXT SubmittedAt }
+  TeamMetrics { INTEGER TeamID PK INTEGER RoundNumber PK REAL NetIncome REAL OperatingProfit }
+```
+
+`TeamID + RoundNumber` is the logical key for decisions and aggregate results; `TeamID + RoundNumber + MenuItemID` identifies an ordered menu decision. `Team.FirmNumber` maps application teams to legacy firm numbers and is unique when assigned. Foreign keys and checks enforce valid roles, menu selections, signs, and nonnegative quantities. Imported result rows retain printed values rather than recomputing independently rounded simulator lines.
+
+## Architecture Decisions and Trade-Offs
+
+- **React + TypeScript** keeps forms, dashboards, validation feedback, and navigation composable while giving decision and result payloads explicit types.
+- **Hono on Workers** provides a small API/serverless boundary suited to the capstone scope. The same Worker serves the built SPA and API, while Wrangler/Miniflare tests exercise the runtime.
+- **D1 relational storage** matches users, teams, rounds, decisions, submissions, and imported results, with foreign keys and uniqueness that file-only state cannot provide.
+- **External FORTRAN preservation** avoids rewriting undocumented simulation mathematics. SampleSlice translates validated decisions into fixed-width RFI files and FR.LST back into structured records. This reduces scope and preserves compatibility at the cost of a manual external simulation step.
+- **Role separation** keeps student data team-scoped and professor operations behind Worker authorization rather than frontend-only navigation.
+- **Public-demo isolation** lets anonymous visitors edit realistic drafts without writing D1 or changing real submissions; demo results synchronize separately through the read-only published feed.
+
+## Component Responsibilities
+
+| Component | Responsibility |
+| --- | --- |
+| React/TypeScript routes and shared UI | Student/professor workflows, forms, validation feedback, dashboards, leaderboard, and responsive presentation. |
+| Hono Worker (`worker/`) | Routing, sessions, role/team authorization, validation, D1 access, RFI export, FR.LST import, and presentation-only controls. |
+| D1 migrations and database | Persistent relational users, teams, decisions, menu selections/results, metrics, sessions, and import provenance. |
+| RFI generator | Converts submitted decisions into the validated fixed-width legacy input profile. |
+| FR.LST parser/import | Validates period and five-firm output, previews mappings/warnings, and stores confirmed printed results. |
+| External FORTRAN program | Performs simulation calculations outside SampleSlice. |
+
+## Validation, Reliability, and Security
+
+Decision validation is shared between browser and Worker and checks required fields, field-specific ranges, signs, precision, catalog/preparation choices, duplicate menu selections, and submission completeness. Server-side checks protect the API and fixed-width generator even when a client is bypassed. Login uses salted scrypt hashes, expiring hashed sessions, HTTP-only SameSite cookies, secure `__Host-` cookies over HTTPS, generic errors, rate limits, and origin checks. Student endpoints scope records to the assigned team; professor endpoints require the professor role. FR.LST preview validates the selected period, supported five-firm structure, mappings, and confirmation before persistence.
 
 ## Repository structure
 
@@ -191,7 +250,7 @@ src/
   lib/                    Demo fixtures, browser drafts, and design helpers
   data/demo-results.json  Parsed public demonstration results
   styles/                 Shared styles
-a\n```
+```
 
 The remaining principal paths are:
 
