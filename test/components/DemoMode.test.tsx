@@ -1,13 +1,23 @@
+import demoArchive from '../../src/data/demo-results.json'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from '../../src/App'
-import { demoArchive, demoKey } from '../../src/lib/demo'
+import { demoKey } from '../../src/lib/demo'
 import { parseListing } from '../../worker/fr-lst'
 
-function openDemo(path = '/demo') {
-  const fetchMock = vi.fn(() => { throw new Error('Demo must not call the API') })
+function openDemo(path = '/demo', periods = demoArchive, failInitially = false) {
+  const fetchMock = vi.fn(async (url: string, options: RequestInit) => {
+    expect(url).toMatch(/\/api\/public\/published-results$/)
+    expect(options.credentials).toBe('omit')
+    expect(options.method ?? 'GET').toBe('GET')
+    if (failInitially) { failInitially = false; throw new Error("Offline") }
+    return Response.json({rounds:periods.map(({round,firms}) => ({round,...firms[0],teams:firms.map(({firm,metrics}) => ({
+      teamId:firm, firmNumber:firm, teamName:firm===1?'Demo Bistro':'Firm '+firm, netIncome:metrics.NetIncome,
+      operatingProfit:metrics.OperatingProfit, foodSales:metrics.FoodSales, beverageSales:metrics.BeverageSales
+    }))}))})
+  })
   vi.stubGlobal('fetch', fetchMock)
   render(<MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><App /></MemoryRouter>)
   return fetchMock
@@ -38,13 +48,13 @@ it('opens directly to Q5 results with no login, API access, or professor control
   expect(screen.queryByRole('button', { name: /Professor View/ })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: /FR.LST Import|RFI Generation/ })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Q6|Q7/ })).not.toBeInTheDocument()
-  expect(fetchMock).not.toHaveBeenCalled()
+  expect(fetchMock.mock.calls.every(([url]) => url.endsWith('/api/public/published-results'))).toBe(true)
 })
 
 it('denies direct demo professor URLs', async () => {
   const fetchMock = openDemo('/demo/professor/import')
   expect(await screen.findByText(/this page does not exist/i)).toBeVisible()
-  expect(fetchMock).not.toHaveBeenCalled()
+  expect(fetchMock.mock.calls.every(([url]) => url.endsWith('/api/public/published-results'))).toBe(true)
 })
 
 it('shows authentic Q1–Q5 results and preserves selected quarter across navigation', async () => {
@@ -59,7 +69,7 @@ it('shows authentic Q1–Q5 results and preserves selected quarter across naviga
   await user.click(screen.getByRole('link', { name: 'Leaderboard' }))
   await user.click(screen.getByRole('link', { name: 'Results' }))
   expect(await screen.findByRole('button', { name: 'Q2' })).toHaveAttribute('aria-pressed', 'true')
-  expect(fetchMock).not.toHaveBeenCalled()
+  expect(fetchMock.mock.calls.every(([url]) => url.endsWith('/api/public/published-results'))).toBe(true)
 })
 
 it('shows all five real firms and matching metrics for Q1–Q5 and preserves leaderboard choices', async () => {
@@ -79,7 +89,7 @@ it('shows all five real firms and matching metrics for Q1–Q5 and preserves lea
   await user.click(screen.getByRole('link', { name: 'Leaderboard' }))
   expect(await screen.findByRole('table', { name: 'Quarter 2 team leaderboard' })).toBeVisible()
   expect(screen.getByLabelText('Ranking metric')).toHaveValue('revenue')
-  expect(fetchMock).not.toHaveBeenCalled()
+  expect(fetchMock.mock.calls.every(([url]) => url.endsWith('/api/public/published-results'))).toBe(true)
 })
 
 it('validates and saves Q5 drafts locally, keeps results fixed, and resets', async () => {
@@ -101,7 +111,7 @@ it('validates and saves Q5 drafts locally, keeps results fixed, and resets', asy
   expect(sessionStorage.getItem(demoKey(5))).toBeNull()
   await user.click(screen.getByRole('link', { name: 'Decisions' }))
   expect(await screen.findByLabelText('Staff FTEs per day')).toHaveValue('27')
-  expect(fetchMock).not.toHaveBeenCalled()
+  expect(fetchMock.mock.calls.every(([url]) => url.endsWith('/api/public/published-results'))).toBe(true)
 })
 
 it('rejects malformed, missing, out-of-range and imprecise demo inputs without losing edits', async () => {
@@ -126,7 +136,7 @@ it('rejects malformed, missing, out-of-range and imprecise demo inputs without l
   fireEvent.change(screen.getByLabelText('Time deposit change ($)'), { target: { value: '-100' } })
   fireEvent.click(save)
   await waitFor(() => expect(JSON.parse(sessionStorage.getItem(demoKey(5)) || '{}').values?.TimeDepositChange).toBe(-100))
-  expect(fetchMock).not.toHaveBeenCalled()
+  expect(fetchMock.mock.calls.every(([url]) => url.endsWith('/api/public/published-results'))).toBe(true)
 })
 
 it('keeps a compact toolbar on demo pages and updates the selected quarter', async () => {
@@ -151,4 +161,19 @@ it('temporarily hides the toolbar when a mobile numeric input has focus', async 
   expect(toolbar).not.toBeVisible()
   fireEvent.focusOut(field)
   expect(toolbar).toBeVisible()
+})
+
+it('retries a failed audience request and clears previously published Q2 on a fresh visit', async () => {
+  const user = userEvent.setup()
+  openDemo('/demo', demoArchive.slice(0,2), true)
+  expect(await screen.findByRole('alert')).toBeVisible()
+  await user.click(screen.getByRole('button',{name:'Try again'}))
+  await user.click(await screen.findByRole('button',{name:'Q2'}))
+  expect(screen.getByRole('table',{name:'Q2 income statement amounts'})).toBeVisible()
+  cleanup()
+  openDemo('/demo', demoArchive.slice(0,1))
+  expect(await screen.findByText('Quarter 2 results have not been published yet.')).toBeVisible()
+  expect(screen.queryByRole('table',{name:'Q2 income statement amounts'})).toBeNull()
+  await user.click(screen.getByRole('button',{name:'Q1'}))
+  expect(screen.getByRole('table',{name:'Q1 income statement amounts'})).toBeVisible()
 })

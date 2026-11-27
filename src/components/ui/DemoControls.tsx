@@ -17,9 +17,11 @@ export function DemoControls() {
         setQuarter([1, 2, 3, 4, 5].includes(value) ? value : 5)
       } catch { setQuarter(5) }
     }
+    function current(event: Event) { setQuarter((event as CustomEvent<number>).detail) }
+    window.addEventListener('demo-current-quarter', current)
     updateQuarter()
     window.addEventListener('demo-quarter-change', updateQuarter)
-    return () => window.removeEventListener('demo-quarter-change', updateQuarter)
+    return () => { window.removeEventListener('demo-quarter-change', updateQuarter); window.removeEventListener('demo-current-quarter', current) }
   }, [pathname])
   useEffect(() => {
     function focus(event: FocusEvent) {
@@ -51,6 +53,6 @@ export function DemoControls() {
 
 export function DemoFooter() {
   return <footer className="mx-auto w-full max-w-6xl px-4 pb-4 font-body text-xs leading-relaxed text-deep-green/70 dark:text-card/70">
-    Changes stay in this browser and do not recalculate results; the FORTRAN simulation runs externally. Q1–Q5 results are from earlier simulation runs.
+    Changes stay in this browser and do not recalculate results; the FORTRAN simulation runs externally. Results come from the professor’s confirmed imports.
   </footer>
 }

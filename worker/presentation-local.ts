@@ -1,3 +1,4 @@
+import { published } from './published-results'
 // Reset routes are registered only by dedicated presentation entry points.
 import { Hono } from 'hono'
 import app from './index'
@@ -46,6 +47,7 @@ local.post('/presentation/reset', async (c) => {
 })
 
 const presentation = new Hono<AuthEnv>()
+presentation.route('/', published)
 presentation.route('/api/professor', local)
 presentation.all('*', (c) => app.fetch(c.req.raw, c.env, c.executionCtx))
 return presentation

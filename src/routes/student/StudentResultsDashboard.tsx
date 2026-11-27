@@ -1,3 +1,4 @@
+import { publishedRounds } from '../../lib/published-results'
 import { useEffect, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -5,7 +6,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { MetricCard } from '../../components/ui/MetricCard'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { useAuth } from '../../context/AuthContext'
-import { demoRounds, demoStudentResults, demoResultsPreference } from '../../lib/demo'
+import { demoRounds, demoResultsPreference } from '../../lib/demo'
 import { menuPreparations } from '../../../shared/decisions'
 import { importRounds, type StudentResults, type TeamResults } from '../../../shared/results'
 
@@ -34,18 +35,15 @@ function useAllRounds(demo: boolean) {
   const [state, setState] = useState<LoadState>({ status: 'loading' })
 
   useEffect(() => {
-    if (demo) {
-      const rounds: Loaded = new Map()
-      for (const round of demoRounds) {
-        const result = demoStudentResults(round)
-        if (result) rounds.set(round, result)
-      }
-      setState({ status: 'ready', rounds }); return
-    }
     const controller = new AbortController()
     setState({ status: 'loading' })
     async function load() {
       try {
+        if (demo) {
+          const results = await publishedRounds(controller.signal)
+          if (!controller.signal.aborted) setState({status:'ready', rounds:new Map(results.map(r => [r.round,r]))})
+          return
+        }
         const responses = await Promise.all(importRounds.map((round) =>
           fetch(`/api/student/results/${round}`, { signal: controller.signal, cache: 'no-store' })))
         if (controller.signal.aborted) return
@@ -240,6 +238,9 @@ export function StudentResultsDashboard({ demo = false }: { demo?: boolean }) {
   const rounds = state.status === 'ready' ? state.rounds : null
   // Default to the most recent round that has imported results.
   const round = selected ?? (rounds?.size ? Math.max(...rounds.keys()) : null)
+  useEffect(() => {
+    if (demo && round !== null) window.dispatchEvent(new CustomEvent('demo-current-quarter', { detail: round }))
+  }, [demo, round])
   const results = round === null ? undefined : rounds?.get(round)
 
   return (
@@ -299,7 +300,7 @@ export function StudentResultsDashboard({ demo = false }: { demo?: boolean }) {
             <Card>
               <EmptyState
                 title={`No results for Q${round}`}
-                description={demo && round === 7 ? 'No results available for Quarter 7. The professor has not imported the simulation results yet.' : 'Results for this round have not been imported yet.'}
+                description={demo ? `Quarter ${round} results have not been published yet.` : 'Results for this round have not been imported yet.'}
               />
             </Card>
           )}

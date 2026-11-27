@@ -28,10 +28,16 @@ let db: Awaited<ReturnType<Miniflare['getD1Database']>>
 const student = 'a'.repeat(64), professor = 'b'.repeat(64), outsider = 'c'.repeat(64), origin = 'http://localhost:8787'
 async function hash(token: string) { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))).map((b) => b.toString(16).padStart(2, '0')).join('') }
 const request = (path: string, token?: string, init: RequestInit = {}) => app.fetch(new Request(origin + '/api' + path, { ...init, headers: { Origin: origin, ...(token ? { Cookie: `restaurant-local-session=${token}` } : {}), ...init.headers } }), { DB: db } as never)
+async function publicFeed() {
+  const response = await presentation.fetch(new Request(origin+'/api/public/published-results'), {DB:db} as never)
+  expect(response.headers.get('cache-control')).toBe('no-store')
+  return (await response.json() as {rounds:Array<{round:number;metrics:{NetIncome:number}; teams:unknown[]}>}).rounds
+}
 async function doImport(round: number, source: string) {
   const form = (token?: string) => { const body = new FormData(); body.set('file', new Blob([source]), 'FR.LST'); if (token) body.set('token', token); return body }
   const result = await request(`/professor/import/${round}/preview`, professor, { method: 'POST', body: form() })
   expect(result.status).toBe(200)
+  expect((await publicFeed()).some(r => r.round === round)).toBe(false)
   const preview = await result.json() as { token: string }
   expect((await request(`/professor/import/${round}/confirm`, professor, { method: 'POST', body: form(preview.token) })).status).toBe(201)
 }
@@ -74,6 +80,10 @@ it('exposes only complete imported results and follows Q1 import, Q2 import and 
   await doImport(2, source2)
   response = await request('/student/leaderboard/2', student)
   expect(response.status).toBe(200)
+  const feed = await publicFeed()
+  expect(feed.map(r => r.round)).toEqual([1,2])
+  expect(feed[1].teams).toHaveLength(5)
+  expect(feed[1].metrics.NetIncome).toBe(parseListing(source2).firms[0].metrics.NetIncome)
   const second = await response.json() as { teams: Array<{ firmNumber: number; netIncome: number }> }
   expect(second.teams.find((team) => team.firmNumber === 1)?.netIncome).toBe(parseListing(source2).firms[0].metrics.NetIncome)
   expect((await request('/student/leaderboard/1', student)).status).toBe(200)
@@ -82,6 +92,9 @@ it('exposes only complete imported results and follows Q1 import, Q2 import and 
   expect((await request('/student/leaderboard/2', student)).status).toBe(404)
   const reset = await presentation.fetch(new Request(origin + '/api/professor/presentation/reset', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: `restaurant-local-session=${professor}` }, body: JSON.stringify({ confirm: 'reset-presentation' }) }), { DB: db } as never)
   expect(reset.status).toBe(200)
-  expect((await request('/student/leaderboard/2', student)).status).toBe(404)
-  expect((await request('/student/leaderboard/1', student)).status).toBe(200)
+  expect((await publicFeed()).map(r => r.round)).toEqual([1])
+  await doImport(2, source2)
+  expect((await publicFeed()).map(r => r.round)).toEqual([1,2])
+
+  expect((await request('/student/leaderboard/2', student)).status).toBe(200)
 })
