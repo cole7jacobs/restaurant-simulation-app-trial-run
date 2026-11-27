@@ -1,10 +1,11 @@
+import { publishedRounds } from '../../lib/published-results'
 import { useEffect, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { useAuth } from '../../context/AuthContext'
-import { demoArchive, demoLeaderboardPreference, demoRounds, demoTeamNames } from '../../lib/demo'
+import { demoLeaderboardPreference, demoRounds } from '../../lib/demo'
 import { importRounds } from '../../../shared/results'
 
 type Row = { teamId: number; teamName: string; firmNumber: number; netIncome: number; operatingProfit: number; foodSales: number; beverageSales: number }
@@ -21,10 +22,10 @@ export function LeaderboardPage({ role, demo = false }: { role: 'student' | 'pro
     try {
       const stored = JSON.parse(sessionStorage.getItem(preferenceKey) ?? 'null') as { round?: unknown; metric?: unknown } | null
       return {
-        round: typeof stored?.round === 'number' && periods.includes(stored.round) ? stored.round : demo ? 5 : null,
+        round: typeof stored?.round === 'number' && periods.includes(stored.round) ? stored.round : null,
         metric: typeof stored?.metric === 'string' && metrics.includes(stored.metric as Metric) ? stored.metric as Metric : 'netIncome' as Metric,
       }
-    } catch { return { round: demo ? 5 : null, metric: 'netIncome' as Metric } }
+    } catch { return { round: null, metric: 'netIncome' as Metric } }
   })
   const [round, setRound] = useState<number | null>(preferences.round)
   const [metric, setMetric] = useState<Metric>(preferences.metric)
@@ -36,17 +37,17 @@ export function LeaderboardPage({ role, demo = false }: { role: 'student' | 'pro
 
   useEffect(() => {
     const controller = new AbortController()
-    if (demo) {
-      const listing = demoArchive.find((entry) => entry.round === round)
-      if (!listing) { setState({ status: 'unavailable', round }); return }
-      const teams: Row[] = listing.firms.map(({ firm, metrics: data }) => ({ teamId: firm, firmNumber: firm,
-        teamName: demoTeamNames[firm - 1], netIncome: data.NetIncome, operatingProfit: data.OperatingProfit,
-        foodSales: data.FoodSales, beverageSales: data.BeverageSales }))
-      setState({ status: 'ready', round, teams }); return
-    }
     setState({ status: 'loading', round })
     async function load() {
       try {
+        if (demo) {
+          const rounds = await publishedRounds(controller.signal)
+          if (controller.signal.aborted) return
+          if (round === null) { setRound(rounds.length ? Math.max(...rounds.map(r => r.round)) : 1); return }
+          const entry = rounds.find(r => r.round === round)
+          setState(entry ? {status:'ready', round, teams:entry.teams} : {status:'unavailable', round})
+          return
+        }
         if (round === null) {
           const responses = await Promise.all(importRounds.map((period) =>
             fetch(`/api/${role}/leaderboard/${period}`, { signal: controller.signal, cache: 'no-store' })))
@@ -72,6 +73,9 @@ export function LeaderboardPage({ role, demo = false }: { role: 'student' | 'pro
     return () => controller.abort()
   }, [demo, role, round, attempt, expire])
 
+  useEffect(() => {
+    if (demo && round !== null) window.dispatchEvent(new CustomEvent('demo-current-quarter', { detail: round }))
+  }, [demo, round])
   const visible: State = state.round === round ? state : { status: 'loading', round }
   const value = (row: Row) => metric === 'revenue' ? row.foodSales + row.beverageSales : row[metric]
   const sorted = visible.status === 'ready' ? [...visible.teams].sort((a, b) => value(b) - value(a) || a.firmNumber - b.firmNumber || a.teamId - b.teamId) : []
