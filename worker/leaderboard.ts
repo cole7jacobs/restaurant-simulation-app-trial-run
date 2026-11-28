@@ -1,10 +1,9 @@
 import { Hono } from 'hono'
 import type { AuthEnv } from './auth'
-import { importRounds } from '../shared/results'
+import { importRounds, type LeaderboardTeam as Row } from '../shared/results'
 
 export const leaderboard = new Hono<AuthEnv>()
 
-type Row = { teamId: number; teamName: string; firmNumber: number; netIncome: number; operatingProfit: number; foodSales: number; beverageSales: number }
 
 leaderboard.get('/:round', async (c) => {
   const raw = c.req.param('round')

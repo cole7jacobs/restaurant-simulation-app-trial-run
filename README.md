@@ -211,7 +211,7 @@ erDiagram
   TeamMetrics { INTEGER TeamID PK INTEGER RoundNumber PK REAL NetIncome REAL OperatingProfit }
 ```
 
-`TeamID + RoundNumber` is the logical key for decisions and aggregate results; `TeamID + RoundNumber + MenuItemID` identifies an ordered menu decision. `Team.FirmNumber` maps application teams to legacy firm numbers and is unique when assigned. Foreign keys and checks enforce valid roles, menu selections, signs, and nonnegative quantities. Imported result rows retain printed values rather than recomputing independently rounded simulator lines.
+`TeamID + RoundNumber` is the logical key for decisions and aggregate results. After migration 0003, `MenuItemDecision` has primary key `(TeamID, RoundNumber, SlotNumber)`: each row is an ordered selection belonging to a `TeamDecision` through `(TeamID, RoundNumber)`, with `MenuItemID` referencing the catalog. The application saves slots in selection order and retrieves them ordered by `SlotNumber`. Migration 0005 separately enforces uniqueness of `(TeamID, RoundNumber, MenuItemID, PrepLevel)`, allowing the same item in different preparations but preventing duplicate item/preparation pairs within a team's round. An imported `MenuItemResult` can optionally reference that selection through `(TeamID, RoundNumber, DecisionSlot)`; unmatched results keep `DecisionSlot` null. `Team.FirmNumber` maps application teams to legacy firm numbers and is unique when assigned. Foreign keys and checks enforce valid roles, menu selections, signs, and nonnegative quantities. Imported result rows retain printed values rather than recomputing independently rounded simulator lines.
 
 ## Architecture Decisions and Trade-Offs
 

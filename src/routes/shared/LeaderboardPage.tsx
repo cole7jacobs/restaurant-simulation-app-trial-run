@@ -6,9 +6,8 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { useAuth } from '../../context/AuthContext'
 import { demoLeaderboardPreference, demoRounds } from '../../lib/demo'
-import { importRounds } from '../../../shared/results'
+import { importRounds, type LeaderboardTeam as Row } from '../../../shared/results'
 
-type Row = { teamId: number; teamName: string; firmNumber: number; netIncome: number; operatingProfit: number; foodSales: number; beverageSales: number }
 type Metric = 'netIncome' | 'revenue' | 'operatingProfit'
 type State = ({ status: 'loading' } | { status: 'unavailable' } | { status: 'error' } | { status: 'ready'; teams: Row[] }) & { round: number | null }
 const metrics: Metric[] = ['netIncome', 'revenue', 'operatingProfit']
