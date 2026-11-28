@@ -7,6 +7,17 @@ export const metricFields = [
 ] as const
 
 export type TeamResults = Record<typeof metricFields[number], number>
+
+// Financial summary returned by authenticated leaderboards and the public feed.
+export type LeaderboardTeam = {
+  teamId: number
+  teamName: string
+  firmNumber: number
+  netIncome: number
+  operatingProfit: number
+  foodSales: number
+  beverageSales: number
+}
 export type MenuResult = {
   ItemName: string
   PrepLevel: number

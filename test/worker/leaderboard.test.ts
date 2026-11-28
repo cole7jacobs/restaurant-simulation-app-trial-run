@@ -54,6 +54,22 @@ beforeAll(async () => {
 }, 15000)
 afterAll(async () => { await runtime?.dispose() })
 
+it('keeps the public feed read-only and restricts cross-origin access to the audience site', async () => {
+  const url = origin + '/api/public/published-results'
+  const env = { DB: db } as never
+  const post = await presentation.fetch(new Request(url, { method: 'POST' }), env)
+  expect(post.status).toBe(405)
+  expect(post.headers.get('allow')).toBe('GET')
+  const denied = await presentation.fetch(new Request(url, { headers: { Origin: 'https://example.invalid' } }), env)
+  expect(denied.status).toBe(403)
+  const audience = 'https://restaurant-simulation-app-staging.sampleslice.workers.dev'
+  const allowed = await presentation.fetch(new Request(url, { headers: { Origin: audience } }), env)
+  expect(allowed.status).toBe(200)
+  expect(allowed.headers.get('access-control-allow-origin')).toBe(audience)
+  expect(allowed.headers.get('access-control-allow-credentials')).toBeNull()
+  expect((await request('/public/published-results')).status).toBe(404)
+})
+
 it('exposes only complete imported results and follows Q1 import, Q2 import and presentation reset', async () => {
   expect((await request('/student/leaderboard/1')).status).toBe(401)
   expect((await request('/professor/leaderboard/1', student)).status).toBe(403)
