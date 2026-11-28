@@ -280,6 +280,16 @@ npm run build
 
 `npm test` runs Vitest in watch mode. Tests cover React components, decision validation and submission, role and team isolation, migrations and D1 relationships, RFI formatting, FR.LST parsing/import, leaderboard availability and consistency, and browser-only demo behavior. Worker integration tests use isolated Miniflare D1 state and local loopback networking rather than the developer's database. Some comparisons against private historical files are skipped if the archive is absent; committed fixtures and synthetic tests still run. CI runs the same three checks on pull requests to `main`. These tests are not comprehensive end-to-end or physical-device coverage.
 
+### Live-site smoke tests
+
+Playwright provides a small, read-only smoke suite for the deployed Cloudflare sites:
+
+```bash
+npm run test:live
+```
+
+The suite verifies staging and presentation availability, login-page rendering, public Demo Mode, Results/Leaderboard/Decisions navigation, the published-results API structure, and anonymous access-control boundaries. It reads only public pages and endpoints: it does not submit decisions, generate RFI files, import FR.LST files, reset the presentation, or modify hosted D1 data. `LIVE_STAGING_URL` and `LIVE_PRESENTATION_URL` can override the default deployed URLs for an authorized environment. The manually dispatched **Live smoke test** GitHub Actions workflow runs the same command and retains Playwright screenshots and traces only on failure. These checks complement, rather than replace, the local unit/integration suite, TypeScript check, and production build.
+
 ## Limitations and future work
 
 - FORTRAN execution and the transfer of files to and from it remain external and manual. RFI compatibility with a particular executable is unverified.
