@@ -153,6 +153,8 @@ dist/
 
 # Wrangler local dev cache and state
 .wrangler/
+playwright-report/
+test-results/
 
 # Environment variables and secrets — NEVER commit these
 .env
