@@ -4,6 +4,10 @@
 
 SampleSlice is a full-stack application for managing an educational restaurant business simulation. Students make operational, menu, and financial decisions for their assigned restaurants. A professor exports those decisions as RFI input files, runs the legacy FORTRAN simulation separately, and imports its FR.LST output. Students can then examine their restaurant's results and compare teams on a leaderboard.
 
+## Final Project Deliverable
+
+**[View the SampleSlice Final Deliverable (PDF)](docs/SampleSlice-Final-Deliverable.pdf)**
+
 **The FORTRAN program is external. SampleSlice does not run it or calculate simulation outcomes.** It generates files in the application's approved format and imports supported output; acceptance by a particular FORTRAN executable has not been established.
 
 - [Architecture and design](#architecture-and-design)
