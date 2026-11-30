@@ -78,62 +78,6 @@
 .professor-section-title { font-size: var(--text-xl); }
 .professor-tile .professor-tile-inner { border: 0; border-radius: 0; background: transparent; padding: 0; box-shadow: none; animation: none; }
 
-.navigation-menu-button,
-.navigation-drawer-close {
-  display: inline-flex;
-  min-height: 2.75rem;
-  align-items: center;
-  justify-content: center;
-  gap: 0.6rem;
-  border: 1px solid currentColor;
-  border-radius: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-.navigation-menu-button:hover,
-.navigation-drawer-close:hover { background: rgb(109 143 143 / 0.15); }
-.navigation-menu-icon { display: grid; gap: 4px; width: 1.3rem; }
-.navigation-menu-icon span { display: block; height: 2px; background: currentColor; }
-
-.navigation-drawer-layer { position: fixed; inset: 0; z-index: 50; display: flex; }
-.navigation-drawer-layer[hidden] { display: none; }
-.navigation-drawer-scrim { position: absolute; inset: 0; background: rgb(20 25 25 / 0.55); }
-.navigation-drawer-panel {
-  position: relative;
-  z-index: 1;
-  width: min(23rem, calc(100vw - 2rem));
-  height: 100%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--color-card);
-  color: var(--color-deep-green);
-  padding: 1.5rem;
-  box-shadow: 8px 0 30px rgb(0 0 0 / 0.2);
-}
-.dark .navigation-drawer-panel { background: var(--color-dark-bg); color: var(--color-card); }
-.navigation-drawer-close { min-width: 2.75rem; font-size: var(--text-xl); line-height: 1; }
-.navigation-drawer-link {
-  display: flex;
-  min-height: 3rem;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  border-radius: 0.5rem;
-  padding: 0.75rem;
-  font-family: var(--font-body);
-  font-weight: 600;
-}
-.navigation-drawer-link:hover,
-.navigation-drawer-link[aria-current] { background: rgb(109 143 143 / 0.2); }
-
-@media (prefers-reduced-motion: no-preference) {
-  .navigation-drawer-scrim { animation: navigation-scrim-in 180ms ease-out; }
-  .navigation-drawer-panel { animation: navigation-drawer-in 220ms ease-out; }
-}
-@keyframes navigation-scrim-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes navigation-drawer-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
-
 /* Decision cards share one scroll pane; their columns size independently. */
 .decision-tiles {
   display: grid;
@@ -209,7 +153,8 @@
 
 @media (min-width: 768px) {
   .professor-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .professor-tiles #submissions { grid-column: 1 / -1; }
+  .professor-tiles #submissions,
+  .professor-tiles #leaderboard { grid-column: 1 / -1; }
   .decision-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .decision-menu { grid-column: 1 / -1; }
   .decision-column { display: grid; gap: 0.75rem; align-content: start; min-width: 0; }

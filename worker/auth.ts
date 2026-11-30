@@ -1,3 +1,4 @@
+import { leaderboard } from './leaderboard'
 import { professorImport } from './professor-import'
 import { importRounds } from '../shared/results'
 import { professorRfi } from './professor-rfi'
@@ -16,7 +17,7 @@ export type Account = {
   teamName: string | null
 }
 
-export type AuthEnv = { Bindings: { DB: D1Database }; Variables: { account: Account; expiresAt: number } }
+export type AuthEnv = { Bindings: { DB: D1Database; PRESENTATION_HOST?: string }; Variables: { account: Account; expiresAt: number } }
 
 const SESSION_AGE = 8 * 60 * 60
 const LOGIN_WINDOW = 300
@@ -51,7 +52,7 @@ function nowSeconds() {
   return Math.floor(Date.now() / 1000)
 }
 
-const requireSession: MiddlewareHandler<AuthEnv> = async (c, next) => {
+export const requireSession: MiddlewareHandler<AuthEnv> = async (c, next) => {
   const { name } = cookies(new URL(c.req.url))
   const token = getCookie(c, name)
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return c.json({ error: 'Sign in required.' }, 401)
@@ -67,7 +68,7 @@ const requireSession: MiddlewareHandler<AuthEnv> = async (c, next) => {
   await next()
 }
 
-function requireRole(role: Account['role']): MiddlewareHandler<AuthEnv> {
+export function requireRole(role: Account['role']): MiddlewareHandler<AuthEnv> {
   return async (c, next) => {
     if (c.get('account').role !== role) return c.json({ error: 'Access denied.' }, 403)
     await next()
@@ -157,6 +158,7 @@ authRoutes.get('/auth/session', requireSession, (c) => c.json({ account: c.get('
 
 authRoutes.use('/student/*', requireSession, requireRole('student'))
 authRoutes.route('/student', studentDecisions)
+authRoutes.route('/student/leaderboard', leaderboard)
 authRoutes.get('/student/team/:teamId?', async (c) => {
   const { teamId } = c.get('account')
   const requested = c.req.param('teamId')
@@ -185,6 +187,7 @@ authRoutes.get('/student/results/:round', async (c) => {
 })
 
 authRoutes.use('/professor/*', requireSession, requireRole('professor'))
+authRoutes.route('/professor/leaderboard', leaderboard)
 authRoutes.route('/professor', professorRfi)
 authRoutes.route('/professor', professorImport)
 authRoutes.get('/professor/submissions', async (c) => {

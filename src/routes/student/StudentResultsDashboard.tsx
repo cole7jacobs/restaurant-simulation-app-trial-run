@@ -1,3 +1,4 @@
+import { publishedRounds } from '../../lib/published-results'
 import { useEffect, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -5,7 +6,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { MetricCard } from '../../components/ui/MetricCard'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { useAuth } from '../../context/AuthContext'
-import { demoResults, readDemoQ7 } from '../../lib/demo'
+import { demoRounds, demoResultsPreference } from '../../lib/demo'
 import { menuPreparations } from '../../../shared/decisions'
 import { importRounds, type StudentResults, type TeamResults } from '../../../shared/results'
 
@@ -34,16 +35,15 @@ function useAllRounds(demo: boolean) {
   const [state, setState] = useState<LoadState>({ status: 'loading' })
 
   useEffect(() => {
-    if (demo) {
-      const rounds: Loaded = new Map([[5, demoResults]])
-      const q7 = readDemoQ7()
-      if (q7) rounds.set(7, q7)
-      setState({ status: 'ready', rounds }); return
-    }
     const controller = new AbortController()
     setState({ status: 'loading' })
     async function load() {
       try {
+        if (demo) {
+          const results = await publishedRounds(controller.signal)
+          if (!controller.signal.aborted) setState({status:'ready', rounds:new Map(results.map(r => [r.round,r]))})
+          return
+        }
         const responses = await Promise.all(importRounds.map((round) =>
           fetch(`/api/student/results/${round}`, { signal: controller.signal, cache: 'no-store' })))
         if (controller.signal.aborted) return
@@ -231,10 +231,16 @@ function Trends({ rounds }: { rounds: Loaded }) {
 export function StudentResultsDashboard({ demo = false }: { demo?: boolean }) {
   const { session } = useAuth()
   const { state, retry } = useAllRounds(demo)
-  const [selected, setSelected] = useState<number | null>(null)
+  const [selected, setSelected] = useState<number | null>(() => {
+    if (!demo) return null
+    try { const value = Number(sessionStorage.getItem(demoResultsPreference)); return demoRounds.includes(value) ? value : null } catch { return null }
+  })
   const rounds = state.status === 'ready' ? state.rounds : null
   // Default to the most recent round that has imported results.
   const round = selected ?? (rounds?.size ? Math.max(...rounds.keys()) : null)
+  useEffect(() => {
+    if (demo && round !== null) window.dispatchEvent(new CustomEvent('demo-current-quarter', { detail: round }))
+  }, [demo, round])
   const results = round === null ? undefined : rounds?.get(round)
 
   return (
@@ -267,7 +273,7 @@ export function StudentResultsDashboard({ demo = false }: { demo?: boolean }) {
       {rounds && rounds.size > 0 && round !== null && (
         <>
           <div role="group" aria-label="Simulation round" className="flex items-center gap-2 flex-wrap">
-            {importRounds.map((value) => {
+            {(demo ? demoRounds : importRounds).map((value) => {
               const available = rounds.has(value)
               return (
                 <button
@@ -275,7 +281,7 @@ export function StudentResultsDashboard({ demo = false }: { demo?: boolean }) {
                   type="button"
                   aria-pressed={value === round}
                   aria-label={available ? `Q${value}` : `Q${value}, no results`}
-                  onClick={() => setSelected(value)}
+                  onClick={() => { setSelected(value); if (demo) { try { sessionStorage.setItem(demoResultsPreference, String(value)); window.dispatchEvent(new Event('demo-quarter-change')) } catch { /* Optional preference. */ } } }}
                   className={[
                     'inline-flex items-center justify-center rounded-sm px-4 py-1.5 font-body text-sm font-medium transition-colors',
                     value === round
@@ -294,7 +300,7 @@ export function StudentResultsDashboard({ demo = false }: { demo?: boolean }) {
             <Card>
               <EmptyState
                 title={`No results for Q${round}`}
-                description={demo && round === 7 ? 'No results available for Quarter 7. The professor has not imported the simulation results yet.' : 'Results for this round have not been imported yet.'}
+                description={demo ? `Quarter ${round} results have not been published yet.` : 'Results for this round have not been imported yet.'}
               />
             </Card>
           )}

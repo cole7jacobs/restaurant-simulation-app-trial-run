@@ -14,7 +14,7 @@ export function ProfessorLayout() {
   const demo = pathname.startsWith('/demo/')
   const teamReview = useMatch('/professor/team-review/:teamId')
   const header = useRef<HTMLElement>(null)
-  usePageTitle(teamReview ? 'Team Review' : 'Professor Dashboard')
+  usePageTitle(teamReview ? 'Team Review' : pathname.toLowerCase().replace(/\/+$/, '') === '/professor/leaderboard' ? 'Leaderboard' : 'Professor Dashboard')
 
   useLayoutEffect(() => {
     const element = header.current

@@ -1,3 +1,4 @@
+import { LeaderboardPage } from './routes/shared/LeaderboardPage'
 import { StudentDecisionForm } from './routes/student/StudentDecisionForm'
 import type { ReactElement } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
@@ -50,40 +51,36 @@ function HomeRedirect() {
 }
 
 function AppRoutes() {
+  const location = useLocation()
   return (
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
       {import.meta.env.DEV && <Route path="/dev" element={<DevPreviewSelector />} />}
 
-      <Route path="/demo" element={<Navigate to="/demo/student/home" replace />} />
+      <Route path="/demo" element={<Navigate to="/demo/student/results" replace />} />
       <Route path="/demo/student" element={<StudentLayout />}>
         <Route index element={<Navigate to="home" replace />} />
         <Route path="home" element={<StudentAccountHome demo />} />
         <Route path="decisions" element={<StudentDecisionForm />} />
-        <Route path="review" element={<StudentDecisionForm review />} />
-        <Route path="results" element={<StudentResultsDashboard demo />} />
+        <Route path="review" element={<Navigate to="/demo/student/decisions" replace />} />
+        <Route path="results" element={<StudentResultsDashboard key={location.key} demo />} />
+        <Route path="leaderboard" element={<LeaderboardPage key={location.key} role="student" demo />} />
       </Route>
-      <Route path="/demo/professor" element={<ProfessorLayout />}>
-        <Route index element={<Navigate to="home" replace />} />
-        <Route path="home" element={<ProfessorWorkspace demo />} />
-        <Route path="submissions" element={<ProfessorSectionRedirect section="submissions" demo />} />
-        <Route path="rfi" element={<ProfessorSectionRedirect section="rfi" demo />} />
-        <Route path="import" element={<ProfessorSectionRedirect section="import" demo />} />
-      </Route>
-
       <Route path="/student" element={<RoleLayout role="student"><StudentLayout /></RoleLayout>}>
         <Route index element={<Navigate to="home" replace />} />
         <Route path="home" element={<RolePage preview={<StudentHomePage />} signedIn={<StudentAccountHome />} />} />
         <Route path="decisions" element={<StudentDecisionForm />} />
         <Route path="review" element={<StudentDecisionForm review />} />
         <Route path="results" element={<RolePage preview={<ResultsPage />} signedIn={<StudentResultsDashboard />} />} />
+        <Route path="leaderboard" element={<LeaderboardPage role="student" />} />
       </Route>
 
       <Route path="/professor" element={<RoleLayout role="professor"><ProfessorLayout /></RoleLayout>}>
         <Route index element={<Navigate to="home" replace />} />
         <Route path="home" element={<ProfessorWorkspace />} />
         <Route path="submissions" element={<ProfessorSectionRedirect section="submissions" />} />
+        <Route path="leaderboard" element={<LeaderboardPage role="professor" />} />
         <Route path="team-review/:teamId" element={<RolePage preview={<TeamReviewPage />} signedIn={<ProfessorAccountPage title="Team Decision Review" teamOnly />} />} />
         <Route path="rfi" element={<ProfessorSectionRedirect section="rfi" />} />
         <Route path="import" element={<ProfessorSectionRedirect section="import" />} />
