@@ -233,6 +233,14 @@ erDiagram
 | FR.LST parser/import | Validates period and five-firm output, previews mappings/warnings, and stores confirmed printed results. |
 | External FORTRAN program | Performs simulation calculations outside SampleSlice. |
 
+## Team Roles & Contributions
+
+- **Kylie LaCaze** — Built the authenticated Student Results Dashboard and contributed the core results/dashboard experience used by students to review imported simulation outcomes.
+- **Sarah Reid** — Led visual design and UI polish, including shared interface components, responsive layouts, accessibility improvements, and dashboard presentation refinements.
+- **Kalynn Loftis** — Contributed database/schema references, decision validation, database health checks and tests, and leaderboard-related features and reliability improvements.
+- **Tahj Foster** — Improved the student decision-entry workflow and delivered accessible decision-card/interface work that supports clear, usable decision editing.
+- **Cole Jacobs** — Led application foundation, D1 and authentication integration, RFI generation, FR.LST import, deployment and presentation environments, Demo Mode integration, documentation, testing, and release coordination.
+
 ## Validation, Reliability, and Security
 
 Decision validation is shared between browser and Worker and checks required fields, field-specific ranges, signs, precision, catalog/preparation choices, duplicate menu selections, and submission completeness. Server-side checks protect the API and fixed-width generator even when a client is bypassed. Login uses salted scrypt hashes, expiring hashed sessions, HTTP-only SameSite cookies, secure `__Host-` cookies over HTTPS, generic errors, rate limits, and origin checks. Student endpoints scope records to the assigned team; professor endpoints require the professor role. FR.LST preview validates the selected period, supported five-firm structure, mappings, and confirmation before persistence.
