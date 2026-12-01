@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { usePageTitle } from '../components/ui/usePageTitle'
+import { navigateToPresentationRole } from '../lib/presentation-navigation'
 
 export function PresentationLandingPage() {
-  const navigate = useNavigate()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<'student' | 'professor' | null>(null)
   usePageTitle('Presentation Home')
@@ -15,7 +14,9 @@ export function PresentationLandingPage() {
       const response = await fetch(`/api/presentation/enter/${role}`, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
       if (!response.ok) throw new Error()
       sessionStorage.setItem('sampleslice:presentation-mode', 'true')
-      navigate(`/${role}/home`, { replace: true })
+      // Rehydrate AuthProvider from the new server session instead of carrying
+      // stale account state from the previous presentation identity.
+      navigateToPresentationRole(role)
     } catch { setError('Presentation access is available only from the dedicated presentation environment.') }
     finally { setBusy(null) }
   }

@@ -85,7 +85,7 @@ function AppRoutes() {
         <Route path="leaderboard" element={<LeaderboardPage role="student" />} />
       </Route>
 
-      <Route path="/professor" element={<RoleLayout role="professor"><ProfessorSimulationProvider><ProfessorLayout /></ProfessorSimulationProvider></RoleLayout>}>
+      <Route path="/professor" element={<RoleLayout role="professor"><ProfessorSimulationProvider><ProfessorLayoutReady /></ProfessorSimulationProvider></RoleLayout>}>
         <Route index element={<Navigate to="home" replace />} />
         <Route path="home" element={<RolePage preview={<ProfessorHomePage />} signedIn={<ProfessorAccountPage title="Professor Dashboard" />} />} />
         <Route path="submissions" element={<RolePage preview={<SubmissionsPage />} signedIn={<ProfessorAccountPage title="Team Submissions" />} />} />
@@ -103,6 +103,15 @@ function AppRoutes() {
 function ProfessorLeaderboard() {
   const { selected } = useProfessorSimulation()
   return <LeaderboardPage role="professor" simulationId={selected?.SimulationID} roundCount={selected?.RoundCount} />
+}
+
+function ProfessorLayoutReady() {
+  const { selected, loading, error } = useProfessorSimulation()
+  if (!isPresentationEnvironment()) return <ProfessorLayout />
+  if (loading) return <main className="p-6"><p role="status">Loading presentation simulation…</p></main>
+  if (error) return <main className="p-6"><p role="alert">Unable to load the presentation simulation. Reload to try again.</p></main>
+  if (!selected) return <main className="p-6"><p role="alert">The presentation simulation is not configured.</p></main>
+  return <ProfessorLayout />
 }
 
 export function App() {

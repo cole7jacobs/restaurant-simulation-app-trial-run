@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { navigateToPresentationRole } from '../../lib/presentation-navigation'
 import { Button } from './Button'
 
 export function PresentationControls({ role }: { role: 'student' | 'professor' }) {
@@ -14,7 +15,7 @@ export function PresentationControls({ role }: { role: 'student' | 'professor' }
       if (!response.ok) throw new Error()
       // The server creates the session for the other presentation identity.
       // Reload so AuthProvider rehydrates that new role before rendering guards.
-      window.location.assign(`/${next}/home`)
+      navigateToPresentationRole(next)
     } catch { setMessage('Switch View is available only in the dedicated presentation environment.') }
     finally { setBusy(false) }
   }
