@@ -119,7 +119,7 @@ export function SimulationManagement() {
       <h2 className="mb-3 font-heading text-xl font-extrabold">Create Simulation</h2>
       <form className="grid gap-3 sm:grid-cols-3" onSubmit={createSimulation}>
         <Field name="name" label="Simulation name" placeholder="ISDS 4125 - Spring 2027" />
-        <Field name="teamCount" label="Number of teams" type="number" min="1" max="5" defaultValue="5" />
+        <Field name="teamCount" label="Number of teams (legacy format requires 5)" type="number" min="5" max="5" defaultValue="5" />
         <Field name="roundCount" label="Number of rounds" type="number" min="2" max="7" defaultValue="7" />
         <Button disabled={busy} type="submit">Create simulation</Button>
       </form>

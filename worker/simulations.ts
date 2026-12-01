@@ -90,10 +90,10 @@ simulations.post('/simulations', bodyLimit({ maxSize: 4096 }), async (c) => {
   }
   const input = object(await c.req.json<unknown>().catch(() => null))
   const name = text(input.name, 100)
-  const teamCount = integer(input.teamCount, 1, 5)
+  const teamCount = integer(input.teamCount, 5, 5)
   const roundCount = integer(input.roundCount, 2, 7)
   if (!name || teamCount === null || roundCount === null) {
-    return c.json({ error: 'Enter a simulation name, 1 to 5 teams, and 2 to 7 rounds.' }, 400)
+    return c.json({ error: 'Enter a simulation name, exactly 5 teams, and 2 to 7 rounds.' }, 400)
   }
   const simulation = await c.env.DB.prepare(`
     INSERT INTO Simulation (ProfessorUserID, SimulationName, TeamCount, RoundCount, CreatedAt)

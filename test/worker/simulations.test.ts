@@ -55,7 +55,7 @@ describe('professor registration and simulation ownership', () => {
     const outsider = (await login('other-professor@example.invalid')).cookie
     const create = (cookie: string, name: string) => authorized('/professor/simulations', cookie, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, teamCount: 1, roundCount: 3 }),
+      body: JSON.stringify({ name, teamCount: 5, roundCount: 3 }),
     })
     const firstResponse = await create(owner, 'Owner Course')
     const secondResponse = await create(outsider, 'Other Course')
