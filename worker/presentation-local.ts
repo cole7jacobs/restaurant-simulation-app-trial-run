@@ -42,7 +42,8 @@ local.get('/presentation/status', async (c) => {
   } catch { return c.notFound() }
 })
 local.post('/presentation/reset', async (c) => {
-  const body = await c.req.json<{ confirm?: unknown }>().catch(() => null)
+  let body: { confirm?: unknown } | null = null
+  try { body = JSON.parse(await c.req.text()) as { confirm?: unknown } } catch { body = null }
   if (body?.confirm !== 'reset-presentation') return c.json({ error: 'Explicit confirmation is required.' }, 400)
   try {
     const marker = await c.env.DB.prepare("SELECT id FROM PresentationSnapshotMarker WHERE id = 'presentation-demo-day-v1'").first()
@@ -67,6 +68,9 @@ local.post('/presentation/reset', async (c) => {
 })
 
 const presentation = new Hono<AuthEnv>()
+// The dedicated presentation experience starts at the presentation selector;
+// the normal application's root redirect must not send presenters to /login.
+presentation.get('/', (c) => c.redirect('/presentation'))
 presentation.route('/', published)
 presentation.route('/api', entry)
 presentation.route('/api/professor', local)
