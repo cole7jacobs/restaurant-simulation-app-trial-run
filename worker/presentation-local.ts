@@ -23,7 +23,7 @@ entry.use('*', async (c, next) => {
   if (!allowed || c.req.method !== 'POST' || c.req.header('Origin') !== url.origin) return c.notFound()
   await next()
 })
-entry.post('/presentation/enter/:role', async (c) => {
+entry.post('/enter/:role', async (c) => {
   const role = c.req.param('role')
   if (role !== 'student' && role !== 'professor') return c.notFound()
   const user = await c.env.DB.prepare(`SELECT UserID FROM User WHERE Role = ? AND TeamID IS ${role === 'student' ? 'NOT NULL' : 'NULL'} ORDER BY UserID LIMIT 1`)
@@ -72,7 +72,7 @@ const presentation = new Hono<AuthEnv>()
 // the normal application's root redirect must not send presenters to /login.
 presentation.get('/', (c) => c.redirect('/presentation'))
 presentation.route('/', published)
-presentation.route('/api', entry)
+presentation.route('/api/presentation', entry)
 presentation.route('/api/professor', local)
 presentation.all('*', (c) => app.fetch(c.req.raw, c.env, c.executionCtx))
 return presentation
