@@ -18,6 +18,7 @@ beforeAll(async () => {
   await db.batch([
     ...[1, 2, 3, 4, 5].map((n) => db.prepare('INSERT INTO Team (TeamID, TeamName, FirmNumber) VALUES (?, ?, ?)').bind(n, `Firm ${n}`, n)),
     db.prepare("INSERT INTO User (UserID, Email, PasswordHash, Name, Role, TeamID) VALUES (1,'s@example.invalid','hash','Student','student',1), (2,'p@example.invalid','hash','Professor','professor',NULL)"),
+    db.prepare('UPDATE Simulation SET ProfessorUserID = 2 WHERE SimulationID = 1'),
     db.prepare('INSERT INTO AuthSession (TokenHash, UserID, ExpiresAt) VALUES (?, 1, ?), (?, 2, ?)').bind(await hash(student), 9999999999, await hash(professor), 9999999999),
     db.prepare("INSERT INTO TeamDecision (TeamID, RoundNumber, StaffPerDay, Revision) VALUES (1, 2, 29, 'original')"),
     db.prepare("INSERT INTO TeamMetrics VALUES (1,1,100,1,1,1,1,1,1,1)"),
@@ -74,4 +75,51 @@ it('allows presentation-only role entry without exposing the route on the normal
   expect([200, 503]).toContain(response.status)
   const normal = await app.fetch(new Request('https://example.com/api/presentation/enter/student', { method: 'POST', headers: { Origin: 'https://example.com' } }), { DB: db } as never)
   expect(normal.status).toBe(404)
+})
+
+it('keeps independent professor and student presentation contexts valid simultaneously', async () => {
+  const host = 'sampleslice-presentation.sampleslice.workers.dev'
+  const origin = `https://${host}`
+  const env = { DB: db, PRESENTATION_HOST: host } as never
+  const execution = { waitUntil() {}, passThroughOnException() {} } as never
+  const enter = (role: 'student' | 'professor') => hosted.fetch(new Request(`${origin}/api/presentation/enter/${role}`, {
+    method: 'POST', headers: { Origin: origin },
+  }), env, execution)
+  const cookie = (response: Response) => response.headers.get('Set-Cookie')?.split(';')[0] ?? ''
+  const get = (path: string, session: string) => hosted.fetch(new Request(`${origin}/api${path}`, {
+    headers: { Cookie: session },
+  }), env, execution)
+
+  // These cookies represent two independent browser contexts (for example,
+  // Safari for Professor View and Chrome for Student View).
+  const professorCookie = cookie(await enter('professor'))
+  const studentCookie = cookie(await enter('student'))
+  expect(professorCookie).not.toBe('')
+  expect(studentCookie).not.toBe('')
+  expect(professorCookie).not.toBe(studentCookie)
+
+  const professorSession = await get('/auth/session', professorCookie)
+  const studentSession = await get('/auth/session', studentCookie)
+  expect(await professorSession.json()).toMatchObject({ account: {
+    role: 'professor', simulationId: null, teamId: null,
+  } })
+  expect(await studentSession.json()).toMatchObject({ account: {
+    role: 'student', simulationId: 1, simulationName: 'Legacy SampleSlice Simulation',
+    teamId: 1, teamName: 'Firm 1',
+  } })
+
+  // Activity in either context must not revoke or replace the other token.
+  expect((await get('/professor/submissions?simulationId=1', professorCookie)).status).toBe(200)
+  expect((await get('/student/team', studentCookie)).status).toBe(200)
+  expect((await get('/auth/session', professorCookie)).status).toBe(200)
+  expect((await get('/auth/session', studentCookie)).status).toBe(200)
+
+  // Publishing a later round changes available results, not either identity.
+  await db.batch([
+    db.prepare("INSERT OR REPLACE INTO TeamMetrics VALUES (1,2,200,2,2,2,2,2,2,2)"),
+    db.prepare("INSERT OR REPLACE INTO SimulationResultImport VALUES (2,'q2-hash','[[1,1]]','time','q2-write')"),
+  ])
+  expect((await get('/student/results/2', studentCookie)).status).toBe(200)
+  expect((await get('/auth/session', professorCookie)).status).toBe(200)
+  expect((await get('/auth/session', studentCookie)).status).toBe(200)
 })
