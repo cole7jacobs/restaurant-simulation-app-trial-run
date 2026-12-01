@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext'
 import { DevPreviewBanner } from '../../components/ui/DevPreviewBanner'
 import { useProfessorSimulation } from '../../context/SimulationContext'
 import { PresentationControls } from '../../components/ui/PresentationControls'
+import { isPresentationEnvironment } from '../../lib/presentation'
 
 const NAV_TABS = [
   { label: 'Home', to: '/professor/home' },
@@ -76,7 +77,7 @@ export function ProfessorLayout() {
             <span className="font-body text-sm text-deep-green dark:text-card hidden sm:block">
               {session?.account.name ?? 'Professor'}
             </span>
-            {!demo && <SessionControls />}
+            {!demo && !isPresentationEnvironment() && <SessionControls />}
             <DarkModeToggle />
           </div>
         </nav>

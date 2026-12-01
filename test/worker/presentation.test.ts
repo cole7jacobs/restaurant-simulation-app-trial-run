@@ -14,6 +14,12 @@ it('redirects the dedicated presentation root to its view selector', async () =>
   expect(response.headers.get('Location')).toBe('/presentation')
 })
 
+it('redirects the dedicated presentation login URL to the view selector', async () => {
+  const response = await createPresentationApp('hosted').fetch(new Request('https://sampleslice-presentation.sampleslice.workers.dev/login'), { PRESENTATION_HOST: 'sampleslice-presentation.sampleslice.workers.dev' } as never)
+  expect(response.status).toBe(302)
+  expect(response.headers.get('Location')).toBe('/presentation')
+})
+
 it.skipIf(Object.keys(q1).length === 0)('reads Q1 reference results for all five firms', () => {
   const report = parseListing(Object.values(q1)[0])
   expect(report.round).toBe(1)

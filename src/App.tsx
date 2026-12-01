@@ -23,6 +23,7 @@ import { Button } from './components/ui/Button'
 import { ProfessorSimulationProvider, useProfessorSimulation } from './context/SimulationContext'
 import { ProfessorRegistrationPage } from './routes/ProfessorRegistrationPage'
 import { PresentationLandingPage } from './routes/PresentationLandingPage'
+import { isPresentationEnvironment } from './lib/presentation'
 
 function RoleLayout({ role, children }: { role: 'student' | 'professor'; children: ReactElement }) {
   const { session, ready, expired, unavailable, refresh } = useAuth()
@@ -35,7 +36,7 @@ function RoleLayout({ role, children }: { role: 'student' | 'professor'; childre
   if (import.meta.env.DEV && !expired && previewRole) {
     return previewRole === role ? children : <Navigate to={`/${previewRole}/home`} replace />
   }
-  return <Navigate to="/login" replace />
+  return <Navigate to={isPresentationEnvironment() ? '/presentation' : '/login'} replace />
 }
 
 function SessionUnavailable({ retry }: { retry: () => Promise<void> }) {
@@ -54,7 +55,7 @@ function HomeRedirect() {
   const { role } = useDevPreview()
   if (!ready) return <p role="status" className="p-6">Checking session…</p>
   const active = session?.account.role ?? (import.meta.env.DEV && !expired ? role : null)
-  return <Navigate to={active ? `/${active}/home` : '/login'} replace />
+  return <Navigate to={active ? `/${active}/home` : (isPresentationEnvironment() ? '/presentation' : '/login')} replace />
 }
 
 function AppRoutes() {
