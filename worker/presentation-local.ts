@@ -71,6 +71,7 @@ const presentation = new Hono<AuthEnv>()
 // The dedicated presentation experience starts at the presentation selector;
 // the normal application's root redirect must not send presenters to /login.
 presentation.get('/', (c) => c.redirect('/presentation'))
+presentation.get('/login', (c) => c.redirect('/presentation'))
 presentation.route('/', published)
 presentation.route('/api/presentation', entry)
 presentation.route('/api/professor', local)

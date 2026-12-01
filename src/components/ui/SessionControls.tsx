@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useDevPreview } from '../../context/DevPreviewContext'
 import { Button } from './Button'
+import { isPresentationEnvironment } from '../../lib/presentation'
 
 export function SessionControls() {
   const { session, logout } = useAuth()
@@ -17,7 +18,7 @@ export function SessionControls() {
     try {
       if (session) await logout()
       exitPreview()
-      navigate('/login', { replace: true })
+      navigate(isPresentationEnvironment() ? '/presentation' : '/login', { replace: true })
     } catch {
       setError(true)
     } finally {
