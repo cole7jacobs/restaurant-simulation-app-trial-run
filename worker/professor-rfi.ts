@@ -17,9 +17,10 @@ professorRfi.get('/rfi/:round', async (c) => {
   const { results } = await c.env.DB.prepare(`
     SELECT t.TeamID, t.TeamName, t.FirmNumber, d.SubmittedAt,
       CASE WHEN d.TeamID IS NOT NULL THEN 1 ELSE 0 END AS HasDecisions
-    FROM Team t LEFT JOIN TeamDecision d ON d.TeamID = t.TeamID AND d.RoundNumber = ?
-    WHERE t.SimulationID = ?
-    ORDER BY t.FirmNumber IS NULL, t.FirmNumber, t.TeamName, t.TeamID
+    FROM SimulationTeam st JOIN Team t USING (TeamID)
+    LEFT JOIN TeamDecision d ON d.TeamID = t.TeamID AND d.RoundNumber = ?
+    WHERE st.SimulationID = ?
+    ORDER BY st.FirmNumber IS NULL, st.FirmNumber, t.TeamName, t.TeamID
   `).bind(round, simulationId).all()
   return c.json({ teams: results })
 })
@@ -39,9 +40,9 @@ professorRfi.get('/rfi/:round/:teamId', async (c) => {
   const db = c.env.DB
   const [decisions, menu] = await db.batch([
     db.prepare(`
-      SELECT t.FirmNumber, d.* FROM Team t
+      SELECT st.FirmNumber, d.* FROM SimulationTeam st JOIN Team t USING (TeamID)
       LEFT JOIN TeamDecision d ON d.TeamID = t.TeamID AND d.RoundNumber = ?
-      WHERE t.TeamID = ? AND t.SimulationID = ?
+      WHERE t.TeamID = ? AND st.SimulationID = ?
     `).bind(round, teamId, simulationId),
     db.prepare(`
       SELECT i.ItemName, m.PrepLevel, m.OrderSize, m.InternalPromotion, m.SalesPrice

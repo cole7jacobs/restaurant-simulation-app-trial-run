@@ -65,7 +65,7 @@ export async function studentSimulation(db: D1Database, teamId: number | null) {
   if (teamId === null) return null
   return db.prepare(`
     SELECT s.SimulationID, s.SimulationName, s.TeamCount, s.RoundCount, s.CreatedAt, s.Status
-    FROM Team t JOIN Simulation s USING (SimulationID) WHERE t.TeamID = ?
+    FROM SimulationTeam st JOIN Simulation s USING (SimulationID) WHERE st.TeamID = ?
   `).bind(teamId).first<SimulationRecord>()
 }
 
@@ -75,8 +75,8 @@ simulations.get('/simulations', async (c) => {
   const professorId = c.get('account').userId
   const { results } = await c.env.DB.prepare(`
     SELECT s.SimulationID, s.SimulationName, s.TeamCount, s.RoundCount, s.CreatedAt, s.Status,
-      COUNT(t.TeamID) AS CreatedTeams
-    FROM Simulation s LEFT JOIN Team t USING (SimulationID)
+      COUNT(st.TeamID) AS CreatedTeams
+    FROM Simulation s LEFT JOIN SimulationTeam st USING (SimulationID)
     WHERE s.ProfessorUserID = ?
     GROUP BY s.SimulationID
     ORDER BY s.Status = 'active' DESC, s.CreatedAt DESC, s.SimulationID DESC
@@ -108,10 +108,12 @@ simulations.get('/simulations/:simulationId', async (c) => {
   const simulation = await ownedSimulation(c.env.DB, c.get('account').userId, simulationId)
   if (!simulation) return c.json({ error: 'Simulation not found.' }, 404)
   const [teams, accounts] = await c.env.DB.batch([
-    c.env.DB.prepare(`SELECT TeamID, TeamName, FirmNumber, SimulationID FROM Team
-      WHERE SimulationID = ? ORDER BY FirmNumber, TeamName, TeamID`).bind(simulationId),
-    c.env.DB.prepare(`SELECT u.UserID, u.Name, u.Email, u.TeamID FROM User u JOIN Team t USING (TeamID)
-      WHERE t.SimulationID = ? AND u.Role = 'student' ORDER BY t.FirmNumber, u.Name, u.UserID`).bind(simulationId),
+    c.env.DB.prepare(`SELECT t.TeamID, t.TeamName, st.FirmNumber, st.SimulationID
+      FROM SimulationTeam st JOIN Team t USING (TeamID)
+      WHERE st.SimulationID = ? ORDER BY st.FirmNumber, t.TeamName, t.TeamID`).bind(simulationId),
+    c.env.DB.prepare(`SELECT u.UserID, u.Name, u.Email, u.TeamID FROM User u
+      JOIN SimulationTeam st USING (TeamID)
+      WHERE st.SimulationID = ? AND u.Role = 'student' ORDER BY st.FirmNumber, u.Name, u.UserID`).bind(simulationId),
   ])
   return c.json({ simulation, teams: teams.results, accounts: accounts.results })
 })
@@ -152,7 +154,7 @@ simulations.post('/simulations/:simulationId/teams', bodyLimit({ maxSize: 4096 }
   if (!teamName || firmNumber === null || !accountName || !accountEmail || !accountPassword) {
     return c.json({ error: 'Enter a team name, firm number, student name, valid email, and password of at least 12 characters.' }, 400)
   }
-  const count = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM Team WHERE SimulationID = ?')
+  const count = await c.env.DB.prepare('SELECT COUNT(*) AS count FROM SimulationTeam WHERE SimulationID = ?')
     .bind(simulationId).first<number>('count')
   if ((count ?? 0) >= simulation.TeamCount) return c.json({ error: 'This simulation already has its configured number of teams.' }, 409)
   const duplicate = await c.env.DB.prepare('SELECT 1 FROM User WHERE Email = ? COLLATE NOCASE').bind(accountEmail).first()
@@ -160,9 +162,11 @@ simulations.post('/simulations/:simulationId/teams', bodyLimit({ maxSize: 4096 }
   const teamId = randomId()
   const passwordHash = await hashPassword(accountPassword)
   try {
-    const [, account] = await c.env.DB.batch([
-      c.env.DB.prepare(`INSERT INTO Team (TeamID, TeamName, FirmNumber, SimulationID)
-        VALUES (?, ?, ?, ?)`).bind(teamId, teamName, firmNumber, simulationId),
+    const [, , account] = await c.env.DB.batch([
+      c.env.DB.prepare(`INSERT INTO Team (TeamID, TeamName, FirmNumber)
+        VALUES (?, ?, NULL)`).bind(teamId, teamName),
+      c.env.DB.prepare(`UPDATE SimulationTeam SET SimulationID = ?, FirmNumber = ? WHERE TeamID = ?`)
+        .bind(simulationId, firmNumber, teamId),
       c.env.DB.prepare(`INSERT INTO User (Email, PasswordHash, Name, Role, TeamID)
         VALUES (?, ?, ?, 'student', ?) RETURNING UserID, Email, Name, TeamID`)
         .bind(accountEmail, passwordHash, accountName, teamId),
@@ -181,7 +185,7 @@ simulations.post('/simulations/:simulationId/teams/:teamId/accounts', bodyLimit(
   const simulation = await ownedSimulation(c.env.DB, c.get('account').userId, simulationId)
   if (!simulation) return c.json({ error: 'Simulation not found.' }, 404)
   if (simulation.Status !== 'active') return c.json({ error: 'Archived simulations cannot be changed.' }, 409)
-  const team = await c.env.DB.prepare('SELECT TeamID FROM Team WHERE TeamID = ? AND SimulationID = ?')
+  const team = await c.env.DB.prepare('SELECT TeamID FROM SimulationTeam WHERE TeamID = ? AND SimulationID = ?')
     .bind(teamId, simulationId).first()
   if (!team) return c.json({ error: 'Team not found.' }, 404)
   const input = object(await c.req.json<unknown>().catch(() => null))
@@ -215,11 +219,11 @@ simulations.post('/simulations/:simulationId/users/:userId/password', bodyLimit(
   const passwordHash = await hashPassword(nextPassword)
   const [updated] = await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE User SET PasswordHash = ? WHERE UserID = ? AND Role = 'student'
-      AND TeamID IN (SELECT TeamID FROM Team WHERE SimulationID = ?)`)
+      AND TeamID IN (SELECT TeamID FROM SimulationTeam WHERE SimulationID = ?)`)
       .bind(passwordHash, userId, simulationId),
     c.env.DB.prepare(`DELETE FROM AuthSession WHERE UserID = ? AND EXISTS (
-      SELECT 1 FROM User u JOIN Team t USING (TeamID)
-      WHERE u.UserID = ? AND u.Role = 'student' AND t.SimulationID = ?
+      SELECT 1 FROM User u JOIN SimulationTeam st USING (TeamID)
+      WHERE u.UserID = ? AND u.Role = 'student' AND st.SimulationID = ?
     )`).bind(userId, userId, simulationId),
   ])
   if (updated.meta.changes !== 1) return c.json({ error: 'Student account not found.' }, 404)

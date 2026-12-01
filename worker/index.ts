@@ -52,7 +52,7 @@ const CORE_TABLES = ['User', 'Team', 'TeamDecision', 'MenuItem', 'MenuItemDecisi
 
 // Tables from migrations 0002 to 0004 and the unique index from 0005.
 const REQUIRED_SCHEMA = [
-  ...CORE_TABLES, 'Simulation', 'AuthSession', 'LoginRateLimit', 'SimulationResultImport',
+  ...CORE_TABLES, 'Simulation', 'SimulationTeam', 'AuthSession', 'LoginRateLimit', 'SimulationResultImport',
   'SimulationResultImportScoped', 'MenuItemResult',
   'MenuItemDecisionUniqueItemPrep',
 ]

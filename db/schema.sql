@@ -47,12 +47,18 @@ CREATE TABLE Team (
   TeamName    TEXT    NOT NULL,
 
   -- Firm identifier used by the legacy FORTRAN simulation (1–5 per supplied samples).
-  -- NULL until the professor assigns it. Unique within a simulation when filled.
-  FirmNumber  INTEGER CHECK (FirmNumber BETWEEN 1 AND 5),
-  SimulationID INTEGER NOT NULL DEFAULT 1 REFERENCES Simulation(SimulationID) ON DELETE RESTRICT,
+  -- Legacy/presentation firm assignment. Normal multi-simulation mappings are
+  -- stored in SimulationTeam so this compatibility column remains unchanged.
+  FirmNumber  INTEGER UNIQUE
+) STRICT;
+
+CREATE TABLE SimulationTeam (
+  TeamID INTEGER PRIMARY KEY REFERENCES Team(TeamID) ON DELETE CASCADE,
+  SimulationID INTEGER NOT NULL REFERENCES Simulation(SimulationID) ON DELETE RESTRICT,
+  FirmNumber INTEGER CHECK (FirmNumber BETWEEN 1 AND 5),
   UNIQUE (SimulationID, FirmNumber)
 ) STRICT;
-CREATE INDEX Team_SimulationID ON Team (SimulationID, TeamName, TeamID);
+CREATE INDEX SimulationTeam_SimulationID ON SimulationTeam (SimulationID, TeamID);
 
 -- ── Table 2: User ─────────────────────────────────────────────────────────────
 

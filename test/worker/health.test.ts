@@ -56,7 +56,7 @@ describe('Worker — unknown /api routes', () => {
 const REQUIRED = [
   'User', 'Team', 'TeamDecision', 'MenuItem', 'MenuItemDecision', 'TeamMetrics',
   'AuthSession', 'LoginRateLimit', 'SimulationResultImport', 'MenuItemResult',
-  'Simulation', 'SimulationResultImportScoped',
+  'Simulation', 'SimulationTeam', 'SimulationResultImportScoped',
   'MenuItemDecisionUniqueItemPrep',
 ]
 

@@ -2,8 +2,6 @@
 -- Simulation 1 is the migrated legacy/presentation simulation. Existing teams and
 -- imports remain attached to it, and legacy import writes are mirrored through
 -- triggers so the isolated presentation workflow keeps its established schema.
-PRAGMA defer_foreign_keys = ON;
-
 CREATE TABLE Simulation (
   SimulationID INTEGER PRIMARY KEY AUTOINCREMENT,
   ProfessorUserID INTEGER REFERENCES User(UserID) ON DELETE RESTRICT,
@@ -26,20 +24,34 @@ SELECT 1,
   '2026-11-30T00:00:00.000Z',
   'active';
 
-CREATE TABLE TeamScoped (
-  TeamID INTEGER PRIMARY KEY AUTOINCREMENT,
-  TeamName TEXT NOT NULL,
+-- Keep the legacy Team table unchanged for the isolated presentation workflow.
+-- This relationship owns the normal application's simulation-scoped firm number.
+CREATE TABLE SimulationTeam (
+  TeamID INTEGER PRIMARY KEY REFERENCES Team(TeamID) ON DELETE CASCADE,
+  SimulationID INTEGER NOT NULL REFERENCES Simulation(SimulationID) ON DELETE RESTRICT,
   FirmNumber INTEGER CHECK (FirmNumber BETWEEN 1 AND 5),
-  SimulationID INTEGER NOT NULL DEFAULT 1 REFERENCES Simulation(SimulationID) ON DELETE RESTRICT,
   UNIQUE (SimulationID, FirmNumber)
 ) STRICT;
+CREATE INDEX SimulationTeam_SimulationID ON SimulationTeam (SimulationID, TeamID);
 
-INSERT INTO TeamScoped (TeamID, TeamName, FirmNumber, SimulationID)
-SELECT TeamID, TeamName, FirmNumber, 1 FROM Team;
+INSERT INTO SimulationTeam (TeamID, SimulationID, FirmNumber)
+SELECT TeamID, 1, FirmNumber FROM Team;
 
-DROP TABLE Team;
-ALTER TABLE TeamScoped RENAME TO Team;
-CREATE INDEX Team_SimulationID ON Team (SimulationID, TeamName, TeamID);
+-- Legacy/presentation setup code still inserts and updates Team.FirmNumber.
+-- Mirror those operations into simulation 1 without changing that code.
+CREATE TRIGGER SimulationTeamLegacyInsert
+AFTER INSERT ON Team
+BEGIN
+  INSERT INTO SimulationTeam (TeamID, SimulationID, FirmNumber)
+  VALUES (NEW.TeamID, 1, NEW.FirmNumber);
+END;
+
+CREATE TRIGGER SimulationTeamLegacyFirmUpdate
+AFTER UPDATE OF FirmNumber ON Team
+BEGIN
+  UPDATE SimulationTeam SET FirmNumber = NEW.FirmNumber
+  WHERE TeamID = NEW.TeamID AND SimulationID = 1;
+END;
 
 -- The normal application uses this simulation-scoped import table. The original
 -- table stays in place for the isolated presentation workflow and its snapshots.

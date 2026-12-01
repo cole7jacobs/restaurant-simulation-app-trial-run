@@ -15,8 +15,6 @@ type SubmittedSelection = Pick<MenuResult, 'PrepLevel' | 'OrderSize' | 'Internal
 type ImportRecord = { FileHash: string; TeamMapping: string; WriteID: string }
 
 const metricColumns = metricFields.join(', ')
-const teamColumns = 'TeamID, TeamName, FirmNumber'
-
 async function sha256(bytes: ArrayBuffer) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
     (byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -65,21 +63,21 @@ professorImport.post('/import/:round/:action', bodyLimit({
   const db = c.env.DB
   const fileHash = await sha256(bytes)
   const [roster, catalog, submitted, imports, existing] = await db.batch([
-    db.prepare(`SELECT ${teamColumns} FROM Team
-      WHERE SimulationID = ? AND FirmNumber BETWEEN 1 AND 5 ORDER BY FirmNumber`).bind(simulationId),
+    db.prepare(`SELECT t.TeamID, t.TeamName, st.FirmNumber FROM SimulationTeam st JOIN Team t USING (TeamID)
+      WHERE st.SimulationID = ? AND st.FirmNumber BETWEEN 1 AND 5 ORDER BY st.FirmNumber`).bind(simulationId),
     db.prepare('SELECT MenuItemID, ItemName, OrderSizeUnit FROM MenuItem'),
     db.prepare(`
       SELECT m.TeamID, m.SlotNumber, m.MenuItemID, m.PrepLevel, m.OrderSize, m.InternalPromotion, m.SalesPrice
       FROM MenuItemDecision m JOIN TeamDecision d USING (TeamID, RoundNumber)
-      JOIN Team t ON t.TeamID = m.TeamID
-      WHERE t.SimulationID = ? AND m.RoundNumber = ? AND d.SubmittedAt IS NOT NULL
+      JOIN SimulationTeam st ON st.TeamID = m.TeamID
+      WHERE st.SimulationID = ? AND m.RoundNumber = ? AND d.SubmittedAt IS NOT NULL
       ORDER BY m.TeamID, m.SlotNumber
     `).bind(simulationId, round),
     db.prepare(`SELECT FileHash, TeamMapping, WriteID FROM SimulationResultImportScoped
       WHERE SimulationID = ? AND RoundNumber = ?`).bind(simulationId, round),
     db.prepare(`
-      SELECT m.TeamID, ${metricColumns} FROM TeamMetrics m JOIN Team t USING (TeamID)
-      WHERE t.SimulationID = ? AND m.RoundNumber = ? AND t.FirmNumber BETWEEN 1 AND 5 ORDER BY m.TeamID
+      SELECT m.TeamID, ${metricColumns} FROM TeamMetrics m JOIN SimulationTeam st USING (TeamID)
+      WHERE st.SimulationID = ? AND m.RoundNumber = ? AND st.FirmNumber BETWEEN 1 AND 5 ORDER BY m.TeamID
     `).bind(simulationId, round),
   ])
 
@@ -144,7 +142,7 @@ professorImport.post('/import/:round/:action', bodyLimit({
   const guard = `EXISTS (SELECT 1 FROM SimulationResultImportScoped
     WHERE SimulationID = ? AND RoundNumber = ? AND WriteID = ?)`
   const mappingChecks = mapped.map(() =>
-    'EXISTS (SELECT 1 FROM Team WHERE TeamID = ? AND FirmNumber = ? AND SimulationID = ?)').join(' AND ')
+    'EXISTS (SELECT 1 FROM SimulationTeam WHERE TeamID = ? AND FirmNumber = ? AND SimulationID = ?)').join(' AND ')
   const start = db.prepare(`
     INSERT INTO SimulationResultImportScoped (SimulationID, RoundNumber, FileHash, TeamMapping, ImportedAt, WriteID)
     SELECT ?, ?, ?, ?, ?, ? WHERE ${mappingChecks}

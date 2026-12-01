@@ -58,7 +58,7 @@ The public demo is a separate presentation client. It keeps drafts in browser st
 
 Accounts have a student or professor role. The Worker validates sessions and roles, and student queries scope private decisions and results to the assigned team and simulation; frontend navigation is not the security boundary. Professor registration requires the server-side `INSTRUCTOR_ACCESS_CODE` secret. A professor can create multiple simulations, provision team/student accounts, and manage submissions, RFI exports, imports, results, and leaderboards only for simulations they own. The validated legacy format has five firms, so new simulations currently require five teams.
 
-The six original tables are `User`, `Team`, `TeamDecision`, `MenuItem`, `MenuItemDecision`, and `TeamMetrics`. Migration 0006 adds the physical `Simulation` entity: each team belongs to one simulation, each student belongs to a team, and each professor-owned simulation has its own firm-number namespace. Decisions and result rows derive simulation ownership through the team relationship, while `SimulationResultImportScoped` records import provenance by simulation and round. Ordered menu decisions belong to a team and round; the same item and preparation cannot be entered twice in one round. There is no separate quarter table: round numbers identify periods in decision and result records.
+The six original tables are `User`, `Team`, `TeamDecision`, `MenuItem`, `MenuItemDecision`, and `TeamMetrics`. Migration 0006 adds the physical `Simulation` entity and `SimulationTeam` relationship: each team belongs to one simulation, each student belongs to a team, and each professor-owned simulation has its own firm-number namespace. Decisions and result rows derive simulation ownership through that relationship, while `SimulationResultImportScoped` records import provenance by simulation and round. Ordered menu decisions belong to a team and round; the same item and preparation cannot be entered twice in one round. There is no separate quarter table: round numbers identify periods in decision and result records.
 
 Passwords use salted scrypt hashes. Server-managed sessions store token hashes in D1, expire after eight hours, and are revoked on logout. Cookies are HTTP-only and SameSite=Lax; HTTPS cookies are Secure and use the `__Host-` prefix. Login errors are generic, requests are rate limited, and POST requests have an origin check. These controls do not replace review of deployment security and account provisioning before broader use.
 
@@ -204,14 +204,15 @@ All paths are relative to the application origin. Student and professor routes r
 | `GET /api/public/published-results` | Read-only student-visible results for complete published presentation rounds |
 | `GET /api/professor/presentation/status`, `POST /api/professor/presentation/reset` | Dedicated presentation entry points only; protected reset status and confirmation |
 
-The six migrations define the six core tables above plus `Simulation`, `AuthSession`, `LoginRateLimit`, `SimulationResultImport`, `SimulationResultImportScoped`, and `MenuItemResult`. `SimulationResultImport` remains as a compatibility surface for the isolated presentation workflow; normal multi-simulation imports use the scoped table. Dedicated presentation snapshot tables are installed separately for reset; they are not part of the normal application migrations. `MenuItemResult` may link to a matching decision slot, but baseline or unmatched results remain available. See `db/migrations/` for constraints and indexes.
+The six migrations define the six core tables above plus `Simulation`, `SimulationTeam`, `AuthSession`, `LoginRateLimit`, `SimulationResultImport`, `SimulationResultImportScoped`, and `MenuItemResult`. `SimulationResultImport` and `Team.FirmNumber` remain as compatibility surfaces for the isolated presentation workflow; normal multi-simulation mappings use `SimulationTeam` and the scoped import table. Dedicated presentation snapshot tables are installed separately for reset; they are not part of the normal application migrations. `MenuItemResult` may link to a matching decision slot, but baseline or unmatched results remain available. See `db/migrations/` for constraints and indexes.
 
 ### Relational model
 
 ```mermaid
 erDiagram
   User ||--o{ Simulation : owns
-  Simulation ||--o{ Team : contains
+  Simulation ||--o{ SimulationTeam : contains
+  Team ||--|| SimulationTeam : maps
   Team ||--o{ User : assigns
   Team ||--o{ TeamDecision : owns
   TeamDecision ||--o{ MenuItemDecision : contains
@@ -219,12 +220,13 @@ erDiagram
   Team ||--o{ TeamMetrics : receives
   TeamMetrics ||--o{ MenuItemResult : contains
   Simulation { INTEGER SimulationID PK INTEGER ProfessorUserID FK TEXT SimulationName }
-  Team { INTEGER TeamID PK INTEGER SimulationID FK INTEGER FirmNumber }
+  Team { INTEGER TeamID PK INTEGER FirmNumber }
+  SimulationTeam { INTEGER TeamID PK_FK INTEGER SimulationID FK INTEGER FirmNumber }
   TeamDecision { INTEGER TeamID PK INTEGER RoundNumber PK TEXT SubmittedAt }
   TeamMetrics { INTEGER TeamID PK INTEGER RoundNumber PK REAL NetIncome REAL OperatingProfit }
 ```
 
-`TeamID + RoundNumber` is the logical key for decisions and aggregate results. After migration 0003, `MenuItemDecision` has primary key `(TeamID, RoundNumber, SlotNumber)`: each row is an ordered selection belonging to a `TeamDecision` through `(TeamID, RoundNumber)`, with `MenuItemID` referencing the catalog. The application saves slots in selection order and retrieves them ordered by `SlotNumber`. Migration 0005 separately enforces uniqueness of `(TeamID, RoundNumber, MenuItemID, PrepLevel)`, allowing the same item in different preparations but preventing duplicate item/preparation pairs within a team's round. An imported `MenuItemResult` can optionally reference that selection through `(TeamID, RoundNumber, DecisionSlot)`; unmatched results keep `DecisionSlot` null. `Team.FirmNumber` maps application teams to legacy firm numbers and is unique within each simulation through `(SimulationID, FirmNumber)`. Foreign keys and checks enforce valid roles, ownership paths, menu selections, signs, and nonnegative quantities. Imported result rows retain printed values rather than recomputing independently rounded simulator lines.
+`TeamID + RoundNumber` is the logical key for decisions and aggregate results. After migration 0003, `MenuItemDecision` has primary key `(TeamID, RoundNumber, SlotNumber)`: each row is an ordered selection belonging to a `TeamDecision` through `(TeamID, RoundNumber)`, with `MenuItemID` referencing the catalog. The application saves slots in selection order and retrieves them ordered by `SlotNumber`. Migration 0005 separately enforces uniqueness of `(TeamID, RoundNumber, MenuItemID, PrepLevel)`, allowing the same item in different preparations but preventing duplicate item/preparation pairs within a team's round. An imported `MenuItemResult` can optionally reference that selection through `(TeamID, RoundNumber, DecisionSlot)`; unmatched results keep `DecisionSlot` null. `SimulationTeam.FirmNumber` maps normal-application teams to legacy firm numbers and is unique through `(SimulationID, FirmNumber)`; `Team.FirmNumber` remains for the legacy presentation workflow. Foreign keys and checks enforce valid roles, ownership paths, menu selections, signs, and nonnegative quantities. Imported result rows retain printed values rather than recomputing independently rounded simulator lines.
 
 ## Architecture Decisions and Trade-Offs
 

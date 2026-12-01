@@ -35,7 +35,8 @@ const accountFields = `u.UserID AS userId, u.Name AS name, u.Role AS role,
   t.TeamID AS teamId, t.TeamName AS teamName,
   sim.SimulationID AS simulationId, sim.SimulationName AS simulationName, sim.RoundCount AS roundCount`
 const accountJoin = `LEFT JOIN Team t ON t.TeamID = u.TeamID
-  LEFT JOIN Simulation sim ON sim.SimulationID = t.SimulationID`
+  LEFT JOIN SimulationTeam st ON st.TeamID = t.TeamID
+  LEFT JOIN Simulation sim ON sim.SimulationID = st.SimulationID`
 const eligible = "((u.Role = 'student' AND t.TeamID IS NOT NULL AND sim.SimulationID IS NOT NULL) OR (u.Role = 'professor' AND u.TeamID IS NULL))"
 
 function hex(bytes: Uint8Array) {
@@ -236,8 +237,9 @@ authRoutes.get('/student/team/:teamId?', async (c) => {
   if (requested !== undefined && requested !== String(teamId)) {
     return c.json({ error: 'Access denied.' }, 403)
   }
-  const team = await c.env.DB.prepare(`SELECT t.TeamID, t.TeamName, t.FirmNumber, t.SimulationID,
-    s.SimulationName, s.RoundCount, s.Status FROM Team t JOIN Simulation s USING (SimulationID)
+  const team = await c.env.DB.prepare(`SELECT t.TeamID, t.TeamName, st.FirmNumber, st.SimulationID,
+    s.SimulationName, s.RoundCount, s.Status FROM Team t JOIN SimulationTeam st USING (TeamID)
+    JOIN Simulation s USING (SimulationID)
     WHERE t.TeamID = ?`)
     .bind(teamId).first()
   return team ? c.json({ team }) : c.json({ error: 'Team unavailable.' }, 404)
@@ -249,9 +251,9 @@ authRoutes.get('/student/results/:round', async (c) => {
   const teamId = c.get('account').teamId
   const db = c.env.DB
   const [metrics, menu] = await db.batch([
-    db.prepare(`SELECT m.* FROM TeamMetrics m JOIN Team t USING (TeamID)
+    db.prepare(`SELECT m.* FROM TeamMetrics m JOIN SimulationTeam st USING (TeamID)
       JOIN SimulationResultImportScoped imported
-        ON imported.SimulationID = t.SimulationID AND imported.RoundNumber = m.RoundNumber
+        ON imported.SimulationID = st.SimulationID AND imported.RoundNumber = m.RoundNumber
       WHERE m.TeamID = ? AND m.RoundNumber = ?
       AND EXISTS (SELECT 1 FROM json_each(imported.TeamMapping) WHERE json_extract(value, '$[1]') = m.TeamID)`).bind(teamId, round),
     db.prepare(`SELECT r.*, i.ItemName FROM MenuItemResult r JOIN MenuItem i USING (MenuItemID)
@@ -274,8 +276,8 @@ authRoutes.get('/professor/submissions', async (c) => {
   }
   const { results } = await c.env.DB.prepare(`
     SELECT t.TeamID, t.TeamName, t.FirmNumber, d.RoundNumber, d.SubmittedAt
-    FROM Team t LEFT JOIN TeamDecision d USING (TeamID)
-    WHERE t.SimulationID = ?
+    FROM SimulationTeam st JOIN Team t USING (TeamID) LEFT JOIN TeamDecision d USING (TeamID)
+    WHERE st.SimulationID = ?
     ORDER BY t.TeamName, t.TeamID, d.RoundNumber DESC
   `).bind(simulationId).all()
   return c.json({ submissions: results })

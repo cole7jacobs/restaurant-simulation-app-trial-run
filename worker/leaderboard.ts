@@ -29,6 +29,7 @@ leaderboard.get('/:round', async (c) => {
       m.FoodSales AS foodSales, m.BeverageSales AS beverageSales
     FROM SimulationResultImportScoped imported, json_each(imported.TeamMapping) mapping
     JOIN Team t ON t.TeamID = json_extract(mapping.value, '$[1]')
+    JOIN SimulationTeam st ON st.TeamID = t.TeamID AND st.SimulationID = imported.SimulationID
     JOIN TeamMetrics m ON m.TeamID = t.TeamID AND m.RoundNumber = imported.RoundNumber
     WHERE imported.SimulationID = ? AND imported.RoundNumber = ?
       AND json_array_length(imported.TeamMapping) = 5
