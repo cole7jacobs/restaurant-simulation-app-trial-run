@@ -60,7 +60,7 @@ function localHttp(url: URL) {
   return url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
 }
 
-function cookies(url: URL) {
+export function sessionCookies(url: URL) {
   const local = localHttp(url)
   return {
     name: local ? LOCAL_COOKIE : COOKIE,
@@ -68,12 +68,19 @@ function cookies(url: URL) {
   }
 }
 
+export async function createSessionForUser(db: D1Database, userId: number, url: URL) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)))
+  await db.prepare('INSERT INTO AuthSession (TokenHash, UserID, ExpiresAt) VALUES (?, ?, ?)')
+    .bind(await digest(token), userId, nowSeconds() + SESSION_AGE).run()
+  return { token, ...sessionCookies(url) }
+}
+
 function nowSeconds() {
   return Math.floor(Date.now() / 1000)
 }
 
 export const requireSession: MiddlewareHandler<AuthEnv> = async (c, next) => {
-  const { name } = cookies(new URL(c.req.url))
+  const { name } = sessionCookies(new URL(c.req.url))
   const token = getCookie(c, name)
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return c.json({ error: 'Sign in required.' }, 401)
 
@@ -202,7 +209,7 @@ authRoutes.post('/auth/login', bodyLimit({
   if (!(await verifyPassword(password, user?.passwordHash)) || !user) return c.json(invalid, 401)
 
   const token = hex(crypto.getRandomValues(new Uint8Array(32)))
-  const { name, options } = cookies(new URL(c.req.url))
+  const { name, options } = sessionCookies(new URL(c.req.url))
   const previous = getCookie(c, name)
   const insert = db.prepare('INSERT INTO AuthSession (TokenHash, UserID, ExpiresAt) VALUES (?, ?, ?)')
     .bind(await digest(token), user.userId, now + SESSION_AGE)
@@ -217,7 +224,7 @@ authRoutes.post('/auth/login', bodyLimit({
 })
 
 authRoutes.post('/auth/logout', async (c) => {
-  const { name, options } = cookies(new URL(c.req.url))
+  const { name, options } = sessionCookies(new URL(c.req.url))
   const token = getCookie(c, name)
   if (token && /^[a-f0-9]{64}$/.test(token)) {
     await c.env.DB.prepare('DELETE FROM AuthSession WHERE TokenHash = ?').bind(await digest(token)).run()

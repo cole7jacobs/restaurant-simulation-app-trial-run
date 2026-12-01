@@ -2,7 +2,7 @@ import { published } from './published-results'
 // Reset routes are registered only by dedicated presentation entry points.
 import { Hono } from 'hono'
 import app from './index'
-import { requireRole, requireSession, type AuthEnv } from './auth'
+import { createSessionForUser, requireRole, requireSession, type AuthEnv } from './auth'
 
 export function createPresentationApp(mode: 'local' | 'hosted') {
 const local = new Hono<AuthEnv>()
@@ -13,6 +13,26 @@ local.use('*', async (c, next) => {
     : url.protocol === 'https:' && Boolean(c.env.PRESENTATION_HOST) && url.hostname === c.env.PRESENTATION_HOST
   if (!allowed || (c.req.method === 'POST' && c.req.header('Origin') !== url.origin)) return c.notFound()
   await next()
+})
+const entry = new Hono<AuthEnv>()
+entry.use('*', async (c, next) => {
+  const url = new URL(c.req.url)
+  const allowed = mode === 'local'
+    ? url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    : url.protocol === 'https:' && Boolean(c.env.PRESENTATION_HOST) && url.hostname === c.env.PRESENTATION_HOST
+  if (!allowed || c.req.method !== 'POST' || c.req.header('Origin') !== url.origin) return c.notFound()
+  await next()
+})
+entry.post('/presentation/enter/:role', async (c) => {
+  const role = c.req.param('role')
+  if (role !== 'student' && role !== 'professor') return c.notFound()
+  const user = await c.env.DB.prepare(`SELECT UserID FROM User WHERE Role = ? AND TeamID IS ${role === 'student' ? 'NOT NULL' : 'NULL'} ORDER BY UserID LIMIT 1`)
+    .bind(role).first<{ UserID: number }>()
+  if (!user) return c.json({ error: 'Presentation account is not configured.' }, 503)
+  const session = await createSessionForUser(c.env.DB, user.UserID, new URL(c.req.url))
+  c.header('Cache-Control', 'no-store')
+  c.header('Set-Cookie', `${session.name}=${session.token}; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax${session.options.secure ? '; Secure' : ''}`)
+  return c.json({ role })
 })
 local.use('*', requireSession, requireRole('professor'))
 local.get('/presentation/status', async (c) => {
@@ -48,6 +68,7 @@ local.post('/presentation/reset', async (c) => {
 
 const presentation = new Hono<AuthEnv>()
 presentation.route('/', published)
+presentation.route('/api', entry)
 presentation.route('/api/professor', local)
 presentation.all('*', (c) => app.fetch(c.req.raw, c.env, c.executionCtx))
 return presentation

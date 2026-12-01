@@ -22,6 +22,7 @@ import { ProfessorAccountPage, StudentAccountHome } from './routes/AccountPages'
 import { Button } from './components/ui/Button'
 import { ProfessorSimulationProvider, useProfessorSimulation } from './context/SimulationContext'
 import { ProfessorRegistrationPage } from './routes/ProfessorRegistrationPage'
+import { PresentationLandingPage } from './routes/PresentationLandingPage'
 
 function RoleLayout({ role, children }: { role: 'student' | 'professor'; children: ReactElement }) {
   const { session, ready, expired, unavailable, refresh } = useAuth()
@@ -62,6 +63,7 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/presentation" element={<PresentationLandingPage />} />
       <Route path="/register/professor" element={<ProfessorRegistrationPage />} />
       {import.meta.env.DEV && <Route path="/dev" element={<DevPreviewSelector />} />}
 

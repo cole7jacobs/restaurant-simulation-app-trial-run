@@ -92,7 +92,7 @@ it('shows all five real firms and matching metrics for Q1–Q5 and preserves lea
   expect(fetchMock.mock.calls.every(([url]) => url.endsWith('/api/public/published-results'))).toBe(true)
 })
 
-it('validates and saves Q5 drafts locally, keeps results fixed, and resets', async () => {
+it('validates and saves Q5 drafts locally while keeping results fixed', async () => {
   const fetchMock = openDemo('/demo/student/decisions'), user = userEvent.setup()
   const field = await screen.findByLabelText('Staff FTEs per day')
   expect(field).toHaveValue('27')
@@ -107,10 +107,10 @@ it('validates and saves Q5 drafts locally, keeps results fixed, and resets', asy
   await user.click(screen.getByRole('link', { name: 'Results' }))
   const table = await screen.findByRole('table', { name: 'Q5 income statement amounts' })
   expect(within(table).getByRole('row', { name: /Net income/i })).toHaveTextContent('$25,932')
-  await user.click(screen.getByRole('button', { name: 'Reset Demo' }))
-  expect(sessionStorage.getItem(demoKey(5))).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Reset Demo' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Exit Demo' })).not.toBeInTheDocument()
   await user.click(screen.getByRole('link', { name: 'Decisions' }))
-  expect(await screen.findByLabelText('Staff FTEs per day')).toHaveValue('27')
+  expect(await screen.findByLabelText('Staff FTEs per day')).toHaveValue('30')
   expect(fetchMock.mock.calls.every(([url]) => url.endsWith('/api/public/published-results'))).toBe(true)
 })
 
@@ -149,7 +149,8 @@ it('keeps a compact toolbar on demo pages and updates the selected quarter', asy
   expect(toolbar).toHaveTextContent('Q2')
   await user.click(screen.getByRole('link', { name: 'Decisions' }))
   expect(toolbar).toHaveTextContent('Q5')
-  expect(within(toolbar).getByRole('button', { name: 'Exit Demo' })).toBeVisible()
+  expect(within(toolbar).queryByRole('button', { name: 'Exit Demo' })).not.toBeInTheDocument()
+  expect(within(toolbar).queryByRole('button', { name: 'Reset Demo' })).not.toBeInTheDocument()
 })
 
 it('temporarily hides the toolbar when a mobile numeric input has focus', async () => {
