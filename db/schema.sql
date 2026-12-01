@@ -4,7 +4,7 @@
 -- ============================================================
 --
 -- This file is a READ-ONLY REFERENCE of the schema as it stands after
--- migrations 0001 through 0005. It is NOT the initialization path.
+-- migrations 0001 through 0006. It is NOT the initialization path.
 -- Initialize or update a database with the migrations in db/migrations
 -- (`npm run db:migrate` or `npm run db:init`); never run this file against
 -- a database that already has migrations applied.
@@ -27,6 +27,19 @@
 --   · STRICT tables enforce the SQLite storage types declared below.
 -- ============================================================
 
+-- ── Simulation ownership (migration 0006) ────────────────────────────────────
+
+CREATE TABLE Simulation (
+  SimulationID INTEGER PRIMARY KEY AUTOINCREMENT,
+  ProfessorUserID INTEGER REFERENCES User(UserID) ON DELETE RESTRICT,
+  SimulationName TEXT NOT NULL,
+  TeamCount INTEGER NOT NULL CHECK (TeamCount BETWEEN 1 AND 5),
+  RoundCount INTEGER NOT NULL CHECK (RoundCount BETWEEN 2 AND 7),
+  CreatedAt TEXT NOT NULL,
+  Status TEXT NOT NULL DEFAULT 'active' CHECK (Status IN ('active', 'archived'))
+) STRICT;
+CREATE INDEX Simulation_ProfessorUserID ON Simulation (ProfessorUserID, Status, CreatedAt);
+
 -- ── Table 1: Team ─────────────────────────────────────────────────────────────
 
 CREATE TABLE Team (
@@ -34,9 +47,12 @@ CREATE TABLE Team (
   TeamName    TEXT    NOT NULL,
 
   -- Firm identifier used by the legacy FORTRAN simulation (1–5 per supplied samples).
-  -- NULL until the professor assigns it. Unique when filled.
-  FirmNumber  INTEGER UNIQUE
+  -- NULL until the professor assigns it. Unique within a simulation when filled.
+  FirmNumber  INTEGER CHECK (FirmNumber BETWEEN 1 AND 5),
+  SimulationID INTEGER NOT NULL DEFAULT 1 REFERENCES Simulation(SimulationID) ON DELETE RESTRICT,
+  UNIQUE (SimulationID, FirmNumber)
 ) STRICT;
+CREATE INDEX Team_SimulationID ON Team (SimulationID, TeamName, TeamID);
 
 -- ── Table 2: User ─────────────────────────────────────────────────────────────
 
@@ -44,7 +60,7 @@ CREATE TABLE User (
   UserID       INTEGER PRIMARY KEY AUTOINCREMENT,
   Email        TEXT    NOT NULL UNIQUE,
 
-  -- Hashed password (bcrypt / argon2). The plaintext password is never stored.
+  -- Hashed password (scrypt). The plaintext password is never stored.
   PasswordHash TEXT    NOT NULL,
 
   -- Full name in a single field (as specified in the Data Dictionary).
@@ -81,10 +97,10 @@ CREATE TABLE TeamDecision (
   ReportFinancial         INTEGER CHECK (ReportFinancial IN (0, 1)), -- 0 or 1
   ReportProduct           INTEGER CHECK (ReportProduct IN (0, 1)), -- 0 or 1
 
-  -- Finance: plus = increase, minus = decrease (all values may be negative).
-  TimeDepositChange          REAL, -- first value on the Finance line
-  CertificateOfDepositChange REAL, -- second value
-  NotePayableChange          REAL, -- third value
+  -- Finance: explicitly signed whole-dollar changes; values may be negative.
+  TimeDepositChange          REAL, -- first value on the Finance line; application accepts integers only
+  CertificateOfDepositChange REAL, -- second value; application accepts integers only
+  NotePayableChange          REAL, -- third value; application accepts integers only
 
   -- Added by migration 0003: optimistic-locking token. A random UUID rewritten on every save; empty until the first save.
   Revision TEXT NOT NULL DEFAULT '',
@@ -195,6 +211,19 @@ CREATE TABLE SimulationResultImport (
   TeamMapping TEXT NOT NULL,
   ImportedAt TEXT NOT NULL,
   WriteID TEXT NOT NULL
+) STRICT;
+
+-- Normal multi-simulation imports use this scoped table. The legacy table above
+-- remains for presentation compatibility and migration 0006 mirrors its writes
+-- into SimulationID 1 with insert/update/delete triggers.
+CREATE TABLE SimulationResultImportScoped (
+  SimulationID INTEGER NOT NULL REFERENCES Simulation(SimulationID) ON DELETE RESTRICT,
+  RoundNumber INTEGER NOT NULL CHECK (RoundNumber BETWEEN 1 AND 7),
+  FileHash TEXT NOT NULL,
+  TeamMapping TEXT NOT NULL,
+  ImportedAt TEXT NOT NULL,
+  WriteID TEXT NOT NULL,
+  PRIMARY KEY (SimulationID, RoundNumber)
 ) STRICT;
 
 -- Printed output is independent of student choices, including the Q1 baseline.

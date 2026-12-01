@@ -28,7 +28,7 @@ function Editor({ initial, round, initialReview, preview, onRoundChange }: {
   preview: boolean
   onRoundChange: (round: string) => void
 }) {
-  const { expire } = useAuth()
+  const { session, expire } = useAuth()
   const { actionTarget } = useOutletContext<{ actionTarget: HTMLDivElement | null }>()
   const { hash, pathname } = useLocation()
   const demo = isDemoPath(pathname)
@@ -217,7 +217,8 @@ function Editor({ initial, round, initialReview, preview, onRoundChange }: {
         <label className="grid gap-1 text-sm font-medium">Decision round
           <select className={inputClass} value={round} disabled={roundLocked} onChange={(event) => onRoundChange(event.target.value)}
             aria-describedby={roundLocked ? 'round-change-help' : undefined}>
-            {(demo ? [5] : decisionRounds).map((period) => <option key={period} value={period}>Q{period}</option>)}
+            {(demo ? [5] : decisionRounds.filter((period) => !session?.account.roundCount || period <= session.account.roundCount))
+              .map((period) => <option key={period} value={period}>Q{period}</option>)}
           </select>
         </label>
       </PageHeader>
@@ -339,8 +340,9 @@ export function StudentDecisionForm({ review = false }: { review?: boolean }) {
   const { roundNumber } = useDevPreview()
   const [search, setSearch] = useSearchParams()
   const requested = Number(search.get('round'))
-  const fallback = demo ? 5 : session ? decisionRounds[0] : roundNumber
-  const round = demo ? 5 : decisionRounds.includes(requested) ? requested : fallback
+  const allowedRounds = demo ? [5] : decisionRounds.filter((period) => !session?.account.roundCount || period <= session.account.roundCount)
+  const fallback = demo ? 5 : session ? allowedRounds[0] : roundNumber
+  const round = demo ? 5 : allowedRounds.includes(requested) ? requested : fallback
   const props = {
     round,
     initialReview: review,

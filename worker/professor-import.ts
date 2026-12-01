@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { importRounds, maxListingSize, metricFields, type ImportPreview, type MenuResult } from '../shared/results'
 import type { AuthEnv } from './auth'
 import { ListingError, parseListing } from './fr-lst'
+import { ownedSimulation } from './simulations'
 
 type Team = { TeamID: number; TeamName: string; FirmNumber: number }
 type Catalog = { MenuItemID: number; ItemName: string; OrderSizeUnit: string }
@@ -37,6 +38,12 @@ professorImport.post('/import/:round/:action', bodyLimit({
   const action = c.req.param('action')
   if (!importRounds.includes(round)) return c.json({ error: 'Choose a simulation round from Q1 through Q7.' }, 400)
   if (action !== 'preview' && action !== 'confirm') return c.json({ error: 'Unknown import action.' }, 404)
+  const simulationId = Number(c.req.query('simulationId'))
+  const simulation = Number.isSafeInteger(simulationId) && simulationId > 0
+    ? await ownedSimulation(c.env.DB, c.get('account').userId, simulationId) : null
+  if (!simulation) return c.json({ error: 'Simulation not found.' }, 404)
+  if (simulation.Status !== 'active') return c.json({ error: 'Archived simulations cannot import results.' }, 409)
+  if (round > simulation.RoundCount) return c.json({ error: 'That round is not part of this simulation.' }, 400)
 
   const form = await c.req.formData().catch(() => null)
   const file = form?.get('file')
@@ -58,18 +65,22 @@ professorImport.post('/import/:round/:action', bodyLimit({
   const db = c.env.DB
   const fileHash = await sha256(bytes)
   const [roster, catalog, submitted, imports, existing] = await db.batch([
-    db.prepare(`SELECT ${teamColumns} FROM Team WHERE FirmNumber BETWEEN 1 AND 5 ORDER BY FirmNumber`),
+    db.prepare(`SELECT ${teamColumns} FROM Team
+      WHERE SimulationID = ? AND FirmNumber BETWEEN 1 AND 5 ORDER BY FirmNumber`).bind(simulationId),
     db.prepare('SELECT MenuItemID, ItemName, OrderSizeUnit FROM MenuItem'),
     db.prepare(`
       SELECT m.TeamID, m.SlotNumber, m.MenuItemID, m.PrepLevel, m.OrderSize, m.InternalPromotion, m.SalesPrice
       FROM MenuItemDecision m JOIN TeamDecision d USING (TeamID, RoundNumber)
-      WHERE m.RoundNumber = ? AND d.SubmittedAt IS NOT NULL ORDER BY m.TeamID, m.SlotNumber
-    `).bind(round),
-    db.prepare('SELECT FileHash, TeamMapping, WriteID FROM SimulationResultImport WHERE RoundNumber = ?').bind(round),
+      JOIN Team t ON t.TeamID = m.TeamID
+      WHERE t.SimulationID = ? AND m.RoundNumber = ? AND d.SubmittedAt IS NOT NULL
+      ORDER BY m.TeamID, m.SlotNumber
+    `).bind(simulationId, round),
+    db.prepare(`SELECT FileHash, TeamMapping, WriteID FROM SimulationResultImportScoped
+      WHERE SimulationID = ? AND RoundNumber = ?`).bind(simulationId, round),
     db.prepare(`
       SELECT m.TeamID, ${metricColumns} FROM TeamMetrics m JOIN Team t USING (TeamID)
-      WHERE m.RoundNumber = ? AND t.FirmNumber BETWEEN 1 AND 5 ORDER BY m.TeamID
-    `).bind(round),
+      WHERE t.SimulationID = ? AND m.RoundNumber = ? AND t.FirmNumber BETWEEN 1 AND 5 ORDER BY m.TeamID
+    `).bind(simulationId, round),
   ])
 
   const teams = roster.results as Team[]
@@ -114,7 +125,7 @@ professorImport.post('/import/:round/:action', bodyLimit({
     if (unlinked) warnings.push(`Firm ${firm} (${team.TeamName}): ${unlinked} menu results have no matching submitted selection. The printed results can still be imported.`)
     mapped.push({ ...team, metrics, menu: resultMenu })
   }
-  const tokenInput = JSON.stringify([fileHash, mapping, prior?.WriteID ?? null, existing.results,
+  const tokenInput = JSON.stringify([simulationId, fileHash, mapping, prior?.WriteID ?? null, existing.results,
     mapped.map(({ menu }) => menu.map(({ DecisionSlot }) => DecisionSlot))])
   const token = await sha256(new Uint8Array(new TextEncoder().encode(tokenInput)).buffer)
   const alreadyImported = prior?.FileHash === fileHash
@@ -130,17 +141,21 @@ professorImport.post('/import/:round/:action', bodyLimit({
   }
 
   const writeId = crypto.randomUUID()
-  const guard = 'EXISTS (SELECT 1 FROM SimulationResultImport WHERE RoundNumber = ? AND WriteID = ?)'
-  const mappingChecks = mapped.map(() => 'EXISTS (SELECT 1 FROM Team WHERE TeamID = ? AND FirmNumber = ?)').join(' AND ')
+  const guard = `EXISTS (SELECT 1 FROM SimulationResultImportScoped
+    WHERE SimulationID = ? AND RoundNumber = ? AND WriteID = ?)`
+  const mappingChecks = mapped.map(() =>
+    'EXISTS (SELECT 1 FROM Team WHERE TeamID = ? AND FirmNumber = ? AND SimulationID = ?)').join(' AND ')
   const start = db.prepare(`
-    INSERT INTO SimulationResultImport (RoundNumber, FileHash, TeamMapping, ImportedAt, WriteID)
-    SELECT ?, ?, ?, ?, ? WHERE ${mappingChecks}
-      AND (? IS NULL OR EXISTS (SELECT 1 FROM SimulationResultImport WHERE RoundNumber = ?))
-    ON CONFLICT (RoundNumber) DO UPDATE SET
+    INSERT INTO SimulationResultImportScoped (SimulationID, RoundNumber, FileHash, TeamMapping, ImportedAt, WriteID)
+    SELECT ?, ?, ?, ?, ?, ? WHERE ${mappingChecks}
+      AND (? IS NULL OR EXISTS (SELECT 1 FROM SimulationResultImportScoped
+        WHERE SimulationID = ? AND RoundNumber = ?))
+    ON CONFLICT (SimulationID, RoundNumber) DO UPDATE SET
       FileHash = excluded.FileHash, ImportedAt = excluded.ImportedAt, WriteID = excluded.WriteID
-    WHERE SimulationResultImport.WriteID = ?
-  `).bind(round, fileHash, mapping, new Date().toISOString(), writeId,
-    ...mapped.flatMap(({ TeamID, FirmNumber }) => [TeamID, FirmNumber]), prior?.WriteID ?? null, round, prior?.WriteID ?? null)
+    WHERE SimulationResultImportScoped.WriteID = ?
+  `).bind(simulationId, round, fileHash, mapping, new Date().toISOString(), writeId,
+    ...mapped.flatMap(({ TeamID, FirmNumber }) => [TeamID, FirmNumber, simulationId]),
+    prior?.WriteID ?? null, simulationId, round, prior?.WriteID ?? null)
 
   const updates = mapped.flatMap(({ TeamID, metrics, menu }) => [
     db.prepare(`
@@ -148,17 +163,28 @@ professorImport.post('/import/:round/:action', bodyLimit({
       SELECT ?, ?, ${metricFields.map(() => '?').join(', ')} WHERE ${guard}
       ON CONFLICT (TeamID, RoundNumber) DO UPDATE SET
         ${metricFields.map((field) => `${field} = excluded.${field}`).join(', ')}
-    `).bind(TeamID, round, ...metricFields.map((field) => metrics[field]), round, writeId),
+    `).bind(TeamID, round, ...metricFields.map((field) => metrics[field]), simulationId, round, writeId),
     db.prepare(`DELETE FROM MenuItemResult WHERE TeamID = ? AND RoundNumber = ? AND ${guard}`)
-      .bind(TeamID, round, round, writeId),
+      .bind(TeamID, round, simulationId, round, writeId),
     ...menu.map((result, index) => db.prepare(`
       INSERT INTO MenuItemResult (TeamID, RoundNumber, ResultSlot, MenuItemID, PrepLevel,
         DecisionSlot, CostOfGoodsSoldPct, OrdersSold, TotalSales)
       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}
     `).bind(TeamID, round, index + 1, items.get(result.ItemName)!.MenuItemID, result.PrepLevel,
-      result.DecisionSlot, result.CostOfGoodsSoldPct, result.OrdersSold, result.TotalSales, round, writeId)),
+      result.DecisionSlot, result.CostOfGoodsSoldPct, result.OrdersSold, result.TotalSales,
+      simulationId, round, writeId)),
   ])
-  const [applied] = await db.batch([start, ...updates])
+  // Simulation 1 is the migrated legacy/presentation simulation. Keep its
+  // established provenance table synchronized so presentation snapshots and
+  // reset tooling remain backward compatible; the trigger mirrors it back to
+  // the scoped table with the same values.
+  const legacy = simulationId === 1 ? db.prepare(`
+    INSERT INTO SimulationResultImport (RoundNumber, FileHash, TeamMapping, ImportedAt, WriteID)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (RoundNumber) DO UPDATE SET FileHash = excluded.FileHash,
+      TeamMapping = excluded.TeamMapping, ImportedAt = excluded.ImportedAt, WriteID = excluded.WriteID
+  `).bind(round, fileHash, mapping, new Date().toISOString(), writeId) : null
+  const [applied] = await db.batch([start, ...(legacy ? [legacy] : []), ...updates])
   if (applied.meta.changes !== 1) {
     return c.json({ error: 'The round changed during import. Preview the upload again.' }, 409)
   }

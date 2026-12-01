@@ -35,11 +35,11 @@ async function publicFeed() {
 }
 async function doImport(round: number, source: string) {
   const form = (token?: string) => { const body = new FormData(); body.set('file', new Blob([source]), 'FR.LST'); if (token) body.set('token', token); return body }
-  const result = await request(`/professor/import/${round}/preview`, professor, { method: 'POST', body: form() })
+  const result = await request(`/professor/import/${round}/preview?simulationId=1`, professor, { method: 'POST', body: form() })
   expect(result.status).toBe(200)
   expect((await publicFeed()).some(r => r.round === round)).toBe(false)
   const preview = await result.json() as { token: string }
-  expect((await request(`/professor/import/${round}/confirm`, professor, { method: 'POST', body: form(preview.token) })).status).toBe(201)
+  expect((await request(`/professor/import/${round}/confirm?simulationId=1`, professor, { method: 'POST', body: form(preview.token) })).status).toBe(201)
 }
 beforeAll(async () => {
   runtime = new Miniflare({ modules: true, script: 'export default {fetch:()=>new Response(null)}', d1Databases: ['DB'], d1Persist: false })
@@ -51,6 +51,7 @@ beforeAll(async () => {
     db.prepare("INSERT INTO User (UserID, Email, PasswordHash, Name, Role, TeamID) VALUES (1,'s@example.invalid','hash','Student','student',1), (2,'p@example.invalid','hash','Professor','professor',NULL), (3,'other@example.invalid','hash','Other','student',6)"),
     db.prepare('INSERT INTO AuthSession (TokenHash, UserID, ExpiresAt) VALUES (?, 1, ?), (?, 2, ?), (?, 3, ?)').bind(await hash(student), 9999999999, await hash(professor), 9999999999, await hash(outsider), 9999999999),
   ])
+  await db.prepare('UPDATE Simulation SET ProfessorUserID = 2 WHERE SimulationID = 1').run()
 }, 15000)
 afterAll(async () => { await runtime?.dispose() })
 
@@ -88,7 +89,7 @@ it('exposes only complete imported results and follows Q1 import, Q2 import and 
   }
   const firm1 = parseListing(source1).firms[0]
   expect(first.teams.find((team) => team.firmNumber === 1)).toMatchObject({ netIncome: firm1.metrics.NetIncome, foodSales: firm1.metrics.FoodSales, beverageSales: firm1.metrics.BeverageSales })
-  expect((await request('/professor/leaderboard/1', professor)).status).toBe(200)
+  expect((await request('/professor/leaderboard/1?simulationId=1', professor)).status).toBe(200)
   expect((await request('/student/results/1', outsider)).status).toBe(404)
   expect((await request('/student/leaderboard/1', outsider)).status).toBe(404)
   for (const table of ['TeamDecision', 'MenuItemDecision', 'SimulationResultImport', 'TeamMetrics', 'MenuItemResult']) await db.prepare(`CREATE TABLE Presentation${table} AS SELECT * FROM ${table}`).run()

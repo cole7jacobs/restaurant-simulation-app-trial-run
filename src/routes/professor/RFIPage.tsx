@@ -1,6 +1,6 @@
 import { generateRfi } from '../../../worker/rfi'
 import { loadPreviewDecision } from '../../lib/preview-decisions'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuth, useProtectedData } from '../../context/AuthContext'
 import { decisionRounds } from '../../../shared/decisions'
 import { Card } from '../../components/ui/Card'
@@ -12,6 +12,7 @@ import { DataTable } from '../../components/ui/DataTable'
 
 import { DEV_PREVIEW_ROUND } from '../../lib/dev-preview'
 import { DEMO_TEAMS } from './demo-teams'
+import { simulationQuery, useOptionalProfessorSimulation } from '../../context/SimulationContext'
 
 const submittedTeams = DEMO_TEAMS.filter((team) => team.status === 'submitted')
 
@@ -59,8 +60,9 @@ type ExportTeam = {
   HasDecisions: number
 }
 
-function RoundExports({ round }: { round: number }) {
-  const { data, error } = useProtectedData<{ teams: ExportTeam[] }>(`/professor/rfi/${round}`)
+function RoundExports({ round, simulationId }: { round: number; simulationId: number }) {
+  const query = simulationQuery(simulationId)
+  const { data, error } = useProtectedData<{ teams: ExportTeam[] }>(`/professor/rfi/${round}?${query}`)
   const { expire } = useAuth()
   const [busy, setBusy] = useState<number | null>(null)
   const [feedback, setFeedback] = useState<{ text: string; failed: boolean } | null>(null)
@@ -69,7 +71,7 @@ function RoundExports({ round }: { round: number }) {
     setBusy(teamId)
     setFeedback(null)
     try {
-      const response = await fetch(`/api/professor/rfi/${round}/${teamId}`, { cache: 'no-store' })
+      const response = await fetch(`/api/professor/rfi/${round}/${teamId}?${query}`, { cache: 'no-store' })
       if (response.status === 401) {
         expire()
         return
@@ -152,18 +154,25 @@ function DemoExports() {
   return <Card><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Team</th><th className="p-2">Firm</th><th className="p-2">Submission status</th><th className="p-2">Download</th></tr></thead><tbody><tr><td className="p-2">Demo Bistro</td><td className="p-2">1</td><td className="p-2">Sample</td><td className="p-2"><Button size="sm" onClick={download}>Generate RFI</Button></td></tr></tbody></table></div>{message && <p role="status">{message}</p>}</Card>
 }
 
-export function ProfessorRFIPage({ demo = false }: { demo?: boolean }) {
+export function ProfessorRFIPage({ demo = false, simulationId, roundCount }: { demo?: boolean; simulationId?: number; roundCount?: number }) {
+  const context = useOptionalProfessorSimulation()
+  const selected = simulationId ? { SimulationID: simulationId, RoundCount: roundCount ?? 7 } : context?.selected
   const [round, setRound] = useState(demo ? 5 : decisionRounds[0])
+  const rounds = demo ? [5] : decisionRounds.filter((period) => !selected || period <= selected.RoundCount)
+  useEffect(() => {
+    if (!rounds.includes(round)) setRound(rounds[0] ?? decisionRounds[0])
+  }, [rounds.join(','), round])
   return (
     <div className="space-y-4">
       <PageHeader title="RFI File Generation" />
       <label className="inline-grid gap-1 text-sm font-medium">Simulation round
         <select className="rounded border border-deep-green/30 bg-card/50 px-2 py-2 dark:border-card/30 dark:bg-dark-card"
           value={round} onChange={(event) => setRound(Number(event.target.value))}>
-          {(demo ? [5] : decisionRounds).map((period) => <option key={period} value={period}>Q{period}</option>)}
+          {rounds.map((period) => <option key={period} value={period}>Q{period}</option>)}
         </select>
       </label>
-      {demo ? <DemoExports /> : <RoundExports key={round} round={round} />}
+      {demo ? <DemoExports /> : !selected ? <Card>Create or select a simulation from Professor Home first.</Card>
+        : <RoundExports key={`${selected.SimulationID}:${round}`} round={round} simulationId={selected.SimulationID} />}
     </div>
   )
 }

@@ -9,9 +9,10 @@ const preview = { round: 2, token: 'token', alreadyImported: false, replacesResu
 function setup() {
   const request = vi.fn(async (url: string) => {
     if (url === '/api/auth/session') return Response.json({ account, expiresAt: Math.floor(Date.now() / 1000) + 3600 })
-    if (url === '/api/professor/import/2/preview') return Response.json(preview)
-    if (url === '/api/professor/import/2/confirm') return Response.json(preview, { status: 201 })
-    if (url === '/api/professor/import/3/preview') return Response.json({ error: 'The file reports Q2, but you selected Q3.' }, { status: 422 })
+    if (url === '/api/professor/simulations') return Response.json({ simulations: [{ SimulationID: 1, SimulationName: 'Course', TeamCount: 5, RoundCount: 7, CreatedAt: 'now', Status: 'active', CreatedTeams: 5 }] })
+    if (url === '/api/professor/import/2/preview?simulationId=1') return Response.json(preview)
+    if (url === '/api/professor/import/2/confirm?simulationId=1') return Response.json(preview, { status: 201 })
+    if (url === '/api/professor/import/3/preview?simulationId=1') return Response.json({ error: 'The file reports Q2, but you selected Q3.' }, { status: 422 })
     throw new Error('Unexpected request')
   })
   vi.stubGlobal('fetch', request)
@@ -37,7 +38,7 @@ it('selects and removes a file, previews five firms, and clears preview when the
   expect(await screen.findByRole('alert')).toHaveTextContent('file reports Q2')
   await user.click(screen.getByRole('button', { name: 'Remove file' }))
   expect(screen.getByRole('button', { name: 'Preview results' })).toBeDisabled()
-  expect(request).toHaveBeenCalledWith('/api/professor/import/3/preview', expect.anything())
+  expect(request).toHaveBeenCalledWith('/api/professor/import/3/preview?simulationId=1', expect.anything())
 })
 
 it('accepts dropped files, rejects invalid input, and confirms a preview', async () => {

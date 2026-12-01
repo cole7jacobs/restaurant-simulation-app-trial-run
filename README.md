@@ -56,9 +56,9 @@ The public demo is a separate presentation client. It keeps drafts in browser st
 
 ### Roles and data relationships
 
-Accounts have a student or professor role. The Worker validates sessions and roles, and student queries scope private decisions and results to the assigned team; frontend navigation is not the security boundary. Professors can see team submission statuses, export submitted decisions, import results, and use the comparative leaderboard. Accounts are provisioned by an operator rather than public registration; the current UI does not provide general participant or team administration.
+Accounts have a student or professor role. The Worker validates sessions and roles, and student queries scope private decisions and results to the assigned team and simulation; frontend navigation is not the security boundary. Professor registration requires the server-side `INSTRUCTOR_ACCESS_CODE` secret. A professor can create multiple simulations, provision team/student accounts, and manage submissions, RFI exports, imports, results, and leaderboards only for simulations they own.
 
-The six original tables are `User`, `Team`, `TeamDecision`, `MenuItem`, `MenuItemDecision`, and `TeamMetrics`. A student belongs to a team; a team's assigned firm number maps it to a simulation firm. Decisions and aggregate results are keyed by team and round. Ordered menu decisions belong to a team and round; the same item and preparation cannot be entered twice in one round. Later migrations add authentication, import provenance, and menu-result tables. There is no separate quarter table: round numbers identify periods in the decision and result records. This design keeps competing firms and historical rounds separate, but changes to mappings or legacy file formats require careful validation.
+The six original tables are `User`, `Team`, `TeamDecision`, `MenuItem`, `MenuItemDecision`, and `TeamMetrics`. Migration 0006 adds the physical `Simulation` entity: each team belongs to one simulation, each student belongs to a team, and each professor-owned simulation has its own firm-number namespace. Decisions and result rows derive simulation ownership through the team relationship, while `SimulationResultImportScoped` records import provenance by simulation and round. Ordered menu decisions belong to a team and round; the same item and preparation cannot be entered twice in one round. There is no separate quarter table: round numbers identify periods in decision and result records.
 
 Passwords use salted scrypt hashes. Server-managed sessions store token hashes in D1, expire after eight hours, and are revoked on logout. Cookies are HTTP-only and SameSite=Lax; HTTPS cookies are Secure and use the `__Host-` prefix. Login errors are generic, requests are rate limited, and POST requests have an origin check. These controls do not replace review of deployment security and account provisioning before broader use.
 
@@ -135,7 +135,7 @@ npm run db:init
 npm run build
 ```
 
-`db:init` applies the five migrations and loads repeatable fictional development fixtures, including five teams. These seed results are not FORTRAN output and contain no account credentials. Local D1 state is under ignored `.wrangler/`; the ID in `wrangler.jsonc` is a local placeholder. No Cloudflare credentials are needed for local development. To run the steps individually:
+`db:init` applies the six migrations and loads repeatable fictional development fixtures, including five teams in the migrated legacy simulation. These seed results are not FORTRAN output and contain no account credentials. Local D1 state is under ignored `.wrangler/`; the ID in `wrangler.jsonc` is a local placeholder. No Cloudflare credentials are needed for local development. To run the steps individually:
 
 ```bash
 npm run db:migrate
@@ -181,6 +181,8 @@ unset account_password
 
 Sign in at `http://localhost:5173/login`. Accounts are created once; students must be assigned an existing team. `LOCAL_D1_STATE` selects a different local persistence directory for the account script, and Wrangler commands must use the matching `--persist-to`. The `--staging` and `--presentation` account options write to hosted databases and are for explicitly authorized operators only. The development-only `/dev` preview is not authentication and cannot authorize API calls.
 
+To test professor self-registration locally, add `INSTRUCTOR_ACCESS_CODE` to an ignored `.dev.vars` file, then use **Create Professor Account** on the login page. In hosted environments, configure the value with Wrangler's secret command; never put the access code in a checked-in Wrangler file. Professors create simulations and student accounts from Professor Home. Passwords are hashed immediately and are never shown again; changing a student password also revokes that student's existing sessions.
+
 ## API and data model
 
 All paths are relative to the application origin. Student and professor routes require a valid session and role; student private data is scoped to their team. See Worker code for payloads and error cases.
@@ -188,34 +190,41 @@ All paths are relative to the application origin. Student and professor routes r
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/health`, `GET /api/health/db` | Worker liveness and database schema/integrity readiness |
-| `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/session` | Sign-in, sign-out, session state |
+| `POST /api/auth/register-professor`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/session` | Access-code-gated professor signup, sign-in, sign-out, session state |
+| `GET` / `POST /api/professor/simulations`, `GET` / `PATCH /api/professor/simulations/:simulationId` | Create, select, inspect, archive, or restore professor-owned simulations |
+| `POST /api/professor/simulations/:simulationId/teams`, `POST /api/professor/simulations/:simulationId/teams/:teamId/accounts` | Provision simulation teams and student accounts |
+| `POST /api/professor/simulations/:simulationId/users/:userId/password` | Change a student password and revoke that account's sessions |
 | `GET /api/student/team/:teamId?` | Assigned team; other teams are forbidden |
 | `GET` / `POST /api/student/decisions/:round` | Read and save or submit student decisions |
 | `GET /api/student/results/:round` | Assigned team's imported results |
-| `GET /api/student/leaderboard/:round`, `GET /api/professor/leaderboard/:round` | Released five-firm rankings data |
-| `GET /api/professor/submissions` | Team and round submission statuses |
-| `GET /api/professor/rfi/:round`, `GET /api/professor/rfi/:round/:teamId` | Export roster and individual RFI download |
-| `POST /api/professor/import/:round/preview`, `POST /api/professor/import/:round/confirm` | Validate, preview, and import an FR.LST file |
+| `GET /api/student/leaderboard/:round`, `GET /api/professor/leaderboard/:round?simulationId=` | Released five-firm rankings data |
+| `GET /api/professor/submissions?simulationId=` | Selected simulation's team and round submission statuses |
+| `GET /api/professor/rfi/:round?simulationId=`, `GET /api/professor/rfi/:round/:teamId?simulationId=` | Selected simulation's export roster and individual RFI download |
+| `POST /api/professor/import/:round/preview?simulationId=`, `POST /api/professor/import/:round/confirm?simulationId=` | Validate, preview, and import an FR.LST file for the selected simulation |
 | `GET /api/public/published-results` | Read-only student-visible results for complete published presentation rounds |
 | `GET /api/professor/presentation/status`, `POST /api/professor/presentation/reset` | Dedicated presentation entry points only; protected reset status and confirmation |
 
-The five migrations define the six core tables above plus `AuthSession`, `LoginRateLimit`, `SimulationResultImport`, and `MenuItemResult`. Dedicated presentation snapshot tables are installed separately for reset; they are not part of the normal application migrations. `MenuItemResult` may link to a matching decision slot, but baseline or unmatched results remain available. See `db/migrations/` for constraints and indexes.
+The six migrations define the six core tables above plus `Simulation`, `AuthSession`, `LoginRateLimit`, `SimulationResultImport`, `SimulationResultImportScoped`, and `MenuItemResult`. `SimulationResultImport` remains as a compatibility surface for the isolated presentation workflow; normal multi-simulation imports use the scoped table. Dedicated presentation snapshot tables are installed separately for reset; they are not part of the normal application migrations. `MenuItemResult` may link to a matching decision slot, but baseline or unmatched results remain available. See `db/migrations/` for constraints and indexes.
 
 ### Relational model
 
 ```mermaid
 erDiagram
+  User ||--o{ Simulation : owns
+  Simulation ||--o{ Team : contains
   Team ||--o{ User : assigns
   Team ||--o{ TeamDecision : owns
   TeamDecision ||--o{ MenuItemDecision : contains
   MenuItem ||--o{ MenuItemDecision : selected
   Team ||--o{ TeamMetrics : receives
   TeamMetrics ||--o{ MenuItemResult : contains
+  Simulation { INTEGER SimulationID PK INTEGER ProfessorUserID FK TEXT SimulationName }
+  Team { INTEGER TeamID PK INTEGER SimulationID FK INTEGER FirmNumber }
   TeamDecision { INTEGER TeamID PK INTEGER RoundNumber PK TEXT SubmittedAt }
   TeamMetrics { INTEGER TeamID PK INTEGER RoundNumber PK REAL NetIncome REAL OperatingProfit }
 ```
 
-`TeamID + RoundNumber` is the logical key for decisions and aggregate results. After migration 0003, `MenuItemDecision` has primary key `(TeamID, RoundNumber, SlotNumber)`: each row is an ordered selection belonging to a `TeamDecision` through `(TeamID, RoundNumber)`, with `MenuItemID` referencing the catalog. The application saves slots in selection order and retrieves them ordered by `SlotNumber`. Migration 0005 separately enforces uniqueness of `(TeamID, RoundNumber, MenuItemID, PrepLevel)`, allowing the same item in different preparations but preventing duplicate item/preparation pairs within a team's round. An imported `MenuItemResult` can optionally reference that selection through `(TeamID, RoundNumber, DecisionSlot)`; unmatched results keep `DecisionSlot` null. `Team.FirmNumber` maps application teams to legacy firm numbers and is unique when assigned. Foreign keys and checks enforce valid roles, menu selections, signs, and nonnegative quantities. Imported result rows retain printed values rather than recomputing independently rounded simulator lines.
+`TeamID + RoundNumber` is the logical key for decisions and aggregate results. After migration 0003, `MenuItemDecision` has primary key `(TeamID, RoundNumber, SlotNumber)`: each row is an ordered selection belonging to a `TeamDecision` through `(TeamID, RoundNumber)`, with `MenuItemID` referencing the catalog. The application saves slots in selection order and retrieves them ordered by `SlotNumber`. Migration 0005 separately enforces uniqueness of `(TeamID, RoundNumber, MenuItemID, PrepLevel)`, allowing the same item in different preparations but preventing duplicate item/preparation pairs within a team's round. An imported `MenuItemResult` can optionally reference that selection through `(TeamID, RoundNumber, DecisionSlot)`; unmatched results keep `DecisionSlot` null. `Team.FirmNumber` maps application teams to legacy firm numbers and is unique within each simulation through `(SimulationID, FirmNumber)`. Foreign keys and checks enforce valid roles, ownership paths, menu selections, signs, and nonnegative quantities. Imported result rows retain printed values rather than recomputing independently rounded simulator lines.
 
 ## Architecture Decisions and Trade-Offs
 
