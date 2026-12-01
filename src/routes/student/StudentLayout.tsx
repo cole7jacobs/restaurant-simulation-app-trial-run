@@ -8,6 +8,7 @@ import { SessionControls } from '../../components/ui/SessionControls'
 import { useAuth } from '../../context/AuthContext'
 import { DevPreviewBanner } from '../../components/ui/DevPreviewBanner'
 import { useDevPreview } from '../../context/DevPreviewContext'
+import { PresentationControls } from '../../components/ui/PresentationControls'
 
 const NAV_TABS = [
   { label: 'Home', to: '/student/home' },
@@ -67,6 +68,7 @@ export function StudentLayout() {
 
           {/* Right-side controls */}
           <div className="order-1 ml-auto flex items-center gap-3 sm:order-3">
+            {session && <PresentationControls role="student" />}
             {/* Team name and round number from DevPreview context */}
             <span className="font-body text-sm text-deep-green dark:text-card hidden sm:block">
               {demo ? 'Demo Bistro' : session ? session.account.teamName : `${teamName} · Round ${roundNumber}`}

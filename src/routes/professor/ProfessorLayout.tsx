@@ -7,6 +7,7 @@ import { SessionControls } from '../../components/ui/SessionControls'
 import { useAuth } from '../../context/AuthContext'
 import { DevPreviewBanner } from '../../components/ui/DevPreviewBanner'
 import { useProfessorSimulation } from '../../context/SimulationContext'
+import { PresentationControls } from '../../components/ui/PresentationControls'
 
 const NAV_TABS = [
   { label: 'Home', to: '/professor/home' },
@@ -70,6 +71,7 @@ export function ProfessorLayout() {
 
           {/* Right-side controls */}
           <div className="order-1 ml-auto flex items-center gap-3 sm:order-3">
+            {session && <PresentationControls role="professor" />}
             {/* Phase 2: replace with actual user name from auth session */}
             <span className="font-body text-sm text-deep-green dark:text-card hidden sm:block">
               {session?.account.name ?? 'Professor'}

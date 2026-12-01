@@ -3,7 +3,7 @@ import { Miniflare } from 'miniflare'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { unstable_splitSqlQuery } from 'wrangler'
 import local from '../../worker/presentation-local'
-import deployed from '../../worker/index'
+import app from '../../worker/index'
 import hosted from '../../worker/presentation-hosted'
 
 const migrations = import.meta.glob<string>('../../db/migrations/*.sql', { eager: true, query: '?raw', import: 'default' })
@@ -41,7 +41,7 @@ it('requires local professor authentication and explicit confirmation, then rest
   expect((await send(student, true)).status).toBe(403)
   expect((await send(professor, false)).status).toBe(400)
   expect((await send(professor, true, 'https://example.com')).status).toBe(404)
-  const normal = await deployed.fetch(new Request('https://example.com/api/professor/presentation/reset', { method: 'POST', headers: { Origin: 'https://example.com', Cookie: `__Host-restaurant-session=${professor}` } }), { DB: db } as never)
+  const normal = await app.fetch(new Request('https://example.com/api/professor/presentation/reset', { method: 'POST', headers: { Origin: 'https://example.com', Cookie: `__Host-restaurant-session=${professor}` } }), { DB: db } as never)
   expect(normal.status).toBe(404)
   expect((await send(professor, true)).status).toBe(200)
   expect(await db.prepare('SELECT StaffPerDay, SubmittedAt FROM TeamDecision WHERE TeamID=1 AND RoundNumber=2').first()).toEqual({ StaffPerDay: 29, SubmittedAt: null })
@@ -65,4 +65,13 @@ it('enables hosted reset only on the configured HTTPS presentation host for prof
   await db.prepare("UPDATE TeamDecision SET StaffPerDay=32.5 WHERE TeamID=1 AND RoundNumber=2").run()
   expect((await send(professor)).status).toBe(200)
   expect(await db.prepare('SELECT StaffPerDay FROM TeamDecision WHERE TeamID=1 AND RoundNumber=2').first('StaffPerDay')).toBe(29)
+})
+
+it('allows presentation-only role entry without exposing the route on the normal app', async () => {
+  const response = await hosted.fetch(new Request('https://sampleslice-presentation.restaurant-sim-cole.workers.dev/api/presentation/enter/student', {
+    method: 'POST', headers: { Origin: 'https://sampleslice-presentation.restaurant-sim-cole.workers.dev' },
+  }), { DB: db, PRESENTATION_HOST: 'sampleslice-presentation.restaurant-sim-cole.workers.dev' } as never)
+  expect([200, 503]).toContain(response.status)
+  const normal = await app.fetch(new Request('https://example.com/api/presentation/enter/student', { method: 'POST', headers: { Origin: 'https://example.com' } }), { DB: db } as never)
+  expect(normal.status).toBe(404)
 })
