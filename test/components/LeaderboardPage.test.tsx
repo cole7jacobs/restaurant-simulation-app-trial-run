@@ -14,8 +14,9 @@ const teams = [
 function setup(role: 'student' | 'professor', q2Available = () => false) {
   const fetchMock = vi.fn(async (url: string) => {
     if (url === '/api/auth/session') return Response.json({ account: { userId: 1, name: 'User', role, teamId: role === 'student' ? 1 : null, teamName: role === 'student' ? 'Bistro' : null }, expiresAt: Math.floor(Date.now() / 1000) + 3600 })
-    if (url === `/api/${role}/leaderboard/1`) return Response.json({ round: 1, teams })
-    if (url === `/api/${role}/leaderboard/2`) return q2Available() ? Response.json({ round: 2, teams }) : Response.json({ error: 'Not imported' }, { status: 404 })
+    if (url === '/api/professor/simulations') return Response.json({ simulations: [{ SimulationID: 1, SimulationName: 'Course', TeamCount: 5, RoundCount: 7, CreatedAt: 'now', Status: 'active', CreatedTeams: 5 }] })
+    if (url === `/api/${role}/leaderboard/1${role === 'professor' ? '?simulationId=1' : ''}`) return Response.json({ round: 1, teams })
+    if (url === `/api/${role}/leaderboard/2${role === 'professor' ? '?simulationId=1' : ''}`) return q2Available() ? Response.json({ round: 2, teams }) : Response.json({ error: 'Not imported' }, { status: 404 })
     if (url.startsWith(`/api/${role}/leaderboard/`)) return Response.json({ error: 'Not imported' }, { status: 404 })
     if (url === '/api/student/team') return Response.json({ team: { TeamID: 1, TeamName: 'Bistro', FirmNumber: 1 } })
     if (url === '/api/professor/submissions') return Response.json({ submissions: [] })

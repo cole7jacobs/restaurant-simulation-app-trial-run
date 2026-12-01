@@ -98,7 +98,7 @@ describe('local D1 migrations and relationships', () => {
 
   it('rejects orphan references, invalid values, and duplicate keys', async () => {
     await db.batch([
-      db.prepare("INSERT INTO Team (TeamID, TeamName, FirmNumber) VALUES (200, 'Constraint Team', 6)"),
+      db.prepare("INSERT INTO Team (TeamID, TeamName, FirmNumber) VALUES (200, 'Constraint Team', 5)"),
       db.prepare('INSERT INTO TeamDecision (TeamID, RoundNumber) VALUES (200, 1)'),
       db.prepare("INSERT INTO MenuItem (MenuItemID, ItemName, OrderSizeUnit) VALUES (200, 'Constraint Item', 'Cl.')"),
       db.prepare('INSERT INTO MenuItemDecision VALUES (200, 1, 1, 200, 2, 20, 0, 5, NULL, NULL, NULL)'),
@@ -114,7 +114,8 @@ describe('local D1 migrations and relationships', () => {
       ['INSERT INTO TeamDecision (TeamID, RoundNumber) VALUES (200, 1)', /UNIQUE/],
       ['INSERT INTO MenuItemDecision VALUES (200, 1, 1, 200, 2, 20, 0, 5, NULL, NULL, NULL)', /UNIQUE/],
       ['INSERT INTO MenuItemDecision VALUES (200, 1, 2, 200, 2, 20, 0, 5, NULL, NULL, NULL)', /UNIQUE/],
-      ["INSERT INTO Team (TeamName, FirmNumber) VALUES ('Duplicate Firm', 6)", /UNIQUE/],
+      ["INSERT INTO Team (TeamName, FirmNumber) VALUES ('Duplicate Firm', 5)", /UNIQUE/],
+      ["INSERT INTO Team (TeamName, FirmNumber) VALUES ('Invalid Firm', 6)", /CHECK/],
       ['INSERT INTO Team (FirmNumber) VALUES (7)', /NOT NULL/],
       ['UPDATE TeamDecision SET ReportFinancial = 2 WHERE TeamID = 200', /CHECK/],
       ['UPDATE MenuItemDecision SET PrepLevel = 4 WHERE TeamID = 200', /CHECK/],
@@ -130,6 +131,12 @@ describe('local D1 migrations and relationships', () => {
   })
 
   it('reruns the development seed without duplicates or overwriting edited rows', async () => {
+    await db.batch([
+      db.prepare('DELETE FROM MenuItemDecision WHERE TeamID = 200'),
+      db.prepare('DELETE FROM TeamDecision WHERE TeamID = 200'),
+      db.prepare('DELETE FROM TeamMetrics WHERE TeamID = 200'),
+      db.prepare('DELETE FROM Team WHERE TeamID = 200'),
+    ])
     await applySql(seed)
     await db.prepare('UPDATE TeamDecision SET StaffPerDay = ? WHERE TeamID = ? AND RoundNumber = ?')
       .bind(15, -1, 2).run()

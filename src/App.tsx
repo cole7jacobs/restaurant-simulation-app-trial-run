@@ -20,6 +20,8 @@ import { DevPreviewSelector } from './routes/DevPreviewSelector'
 import { AuthProvider, DemoAuthProvider, useAuth } from './context/AuthContext'
 import { ProfessorAccountPage, StudentAccountHome } from './routes/AccountPages'
 import { Button } from './components/ui/Button'
+import { ProfessorSimulationProvider, useProfessorSimulation } from './context/SimulationContext'
+import { ProfessorRegistrationPage } from './routes/ProfessorRegistrationPage'
 
 function RoleLayout({ role, children }: { role: 'student' | 'professor'; children: ReactElement }) {
   const { session, ready, expired, unavailable, refresh } = useAuth()
@@ -60,6 +62,7 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/register/professor" element={<ProfessorRegistrationPage />} />
       {import.meta.env.DEV && <Route path="/dev" element={<DevPreviewSelector />} />}
 
       <Route path="/demo" element={<Navigate to="/demo/student/results" replace />} />
@@ -79,11 +82,11 @@ function AppRoutes() {
         <Route path="leaderboard" element={<LeaderboardPage role="student" />} />
       </Route>
 
-      <Route path="/professor" element={<RoleLayout role="professor"><ProfessorLayout /></RoleLayout>}>
+      <Route path="/professor" element={<RoleLayout role="professor"><ProfessorSimulationProvider><ProfessorLayout /></ProfessorSimulationProvider></RoleLayout>}>
         <Route index element={<Navigate to="home" replace />} />
         <Route path="home" element={<RolePage preview={<ProfessorHomePage />} signedIn={<ProfessorAccountPage title="Professor Dashboard" />} />} />
         <Route path="submissions" element={<RolePage preview={<SubmissionsPage />} signedIn={<ProfessorAccountPage title="Team Submissions" />} />} />
-        <Route path="leaderboard" element={<LeaderboardPage role="professor" />} />
+        <Route path="leaderboard" element={<ProfessorLeaderboard />} />
         <Route path="team-review/:teamId" element={<RolePage preview={<TeamReviewPage />} signedIn={<ProfessorAccountPage title="Team Decision Review" teamOnly />} />} />
         <Route path="rfi" element={<RolePage preview={<RFIPage />} signedIn={<ProfessorRFIPage />} />} />
         <Route path="import" element={<RolePage preview={<ImportPage />} signedIn={<ProfessorImportPage />} />} />
@@ -92,6 +95,11 @@ function AppRoutes() {
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )
+}
+
+function ProfessorLeaderboard() {
+  const { selected } = useProfessorSimulation()
+  return <LeaderboardPage role="professor" simulationId={selected?.SimulationID} roundCount={selected?.RoundCount} />
 }
 
 export function App() {

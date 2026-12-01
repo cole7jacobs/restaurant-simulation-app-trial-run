@@ -35,6 +35,8 @@ beforeAll(async () => {
     db.prepare(insertUser).bind(professor, hash, 'Professor', 'professor', null),
     db.prepare("INSERT INTO TeamDecision (TeamID, RoundNumber, SubmittedAt) VALUES (1, 2, NULL), (2, 2, '2026-11-10T18:00:00Z')"),
   ])
+  await db.prepare("UPDATE Simulation SET ProfessorUserID = (SELECT UserID FROM User WHERE Email = ?) WHERE SimulationID = 1")
+    .bind(professor).run()
 }, 15000)
 
 afterAll(async () => {
@@ -86,7 +88,7 @@ describe('Worker authentication with local D1', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ account: { role: 'professor', teamId: null } })
     const headers = { Cookie: cookie(response) }
-    const submissions = await request('/professor/submissions', { headers })
+    const submissions = await request('/professor/submissions?simulationId=1', { headers })
     expect(submissions.status).toBe(200)
     expect(await submissions.json()).toEqual({
       submissions: [
@@ -139,16 +141,16 @@ describe('Worker authentication with local D1', () => {
 
   it('submits student decisions and downloads the saved RFI as a professor', async () => {
     const path = '/student/decisions/3'
-    const exportPath = '/professor/rfi/3/1'
+    const exportPath = '/professor/rfi/3/1?simulationId=1'
     await db.prepare('UPDATE Team SET FirmNumber = TeamID WHERE TeamID IN (1, 2)').run()
     expect((await request(exportPath)).status).toBe(401)
     expect((await request(path)).status).toBe(401)
     const professorCookie = cookie(await login(professor))
     expect((await request(path, { headers: { Cookie: professorCookie } })).status).toBe(403)
     expect((await request(exportPath, { headers: { Cookie: professorCookie } })).status).toBe(409)
-    expect((await request('/professor/rfi/2/2', { headers: { Cookie: professorCookie } })).status).toBe(422)
-    expect((await request('/professor/rfi/8/1', { headers: { Cookie: professorCookie } })).status).toBe(400)
-    expect((await request('/professor/rfi/3/999', { headers: { Cookie: professorCookie } })).status).toBe(404)
+    expect((await request('/professor/rfi/2/2?simulationId=1', { headers: { Cookie: professorCookie } })).status).toBe(422)
+    expect((await request('/professor/rfi/8/1?simulationId=1', { headers: { Cookie: professorCookie } })).status).toBe(400)
+    expect((await request('/professor/rfi/3/999?simulationId=1', { headers: { Cookie: professorCookie } })).status).toBe(404)
     const session = cookie(await login(student))
     const headers = { Cookie: session, Origin: origin, 'Content-Type': 'application/json' }
     expect((await request(exportPath, { headers })).status).toBe(403)
@@ -207,7 +209,7 @@ describe('Worker authentication with local D1', () => {
     expect((await write(submitted.revision, false)).status).toBe(409)
     expect((await request('/auth/logout', { method: 'POST', headers })).status).toBe(204)
     const exportHeaders = { Cookie: cookie(await login(professor)) }
-    const roster = await request('/professor/rfi/3', { headers: exportHeaders })
+    const roster = await request('/professor/rfi/3?simulationId=1', { headers: exportHeaders })
     expect(await roster.json()).toMatchObject({ teams: [
       { TeamID: 1, SubmittedAt: submitted.submittedAt }, { TeamID: 2, SubmittedAt: null },
     ] })
@@ -258,7 +260,7 @@ describe('Worker authentication with local D1', () => {
       form.set('file', new Blob([options.text ?? source]), options.name ?? 'FR.LST')
       if (options.token) form.set('token', options.token)
       if (options.replace) form.set('replace', 'yes')
-      return request(`/professor/import/${options.round ?? 5}/${action}`, {
+      return request(`/professor/import/${options.round ?? 5}/${action}?simulationId=1`, {
         method: 'POST', headers: { Origin: origin, Cookie: options.session ?? professorCookie }, body: form,
       })
     }
@@ -291,7 +293,7 @@ describe('Worker authentication with local D1', () => {
       BEGIN SELECT RAISE(ABORT, 'test import failure'); END`).run()
     const failed = await upload('confirm', { token: preview.token })
     expect(failed.status).toBe(503)
-    expect((await db.prepare('SELECT COUNT(*) AS count FROM SimulationResultImport').first())?.count).toBe(0)
+    expect((await db.prepare('SELECT COUNT(*) AS count FROM SimulationResultImportScoped').first())?.count).toBe(0)
     expect((await db.prepare('SELECT COUNT(*) AS count FROM TeamMetrics WHERE RoundNumber = 5').first())?.count).toBe(0)
     expect((await db.prepare('SELECT COUNT(*) AS count FROM MenuItemResult').first())?.count).toBe(0)
     await db.prepare('DROP TRIGGER test_import_failure').run()

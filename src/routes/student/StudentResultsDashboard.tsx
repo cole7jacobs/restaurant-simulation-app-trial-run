@@ -29,7 +29,7 @@ type Loaded = Map<number, StudentResults>
 type LoadState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; rounds: Loaded }
 
 /** Loads Q1–Q7 for the signed-in team. A 404 means that round has not been imported. */
-function useAllRounds(demo: boolean) {
+function useAllRounds(demo: boolean, roundCount?: number | null) {
   const { expire } = useAuth()
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<LoadState>({ status: 'loading' })
@@ -44,7 +44,8 @@ function useAllRounds(demo: boolean) {
           if (!controller.signal.aborted) setState({status:'ready', rounds:new Map(results.map(r => [r.round,r]))})
           return
         }
-        const responses = await Promise.all(importRounds.map((round) =>
+        const allowedRounds = importRounds.filter((round) => !roundCount || round <= roundCount)
+        const responses = await Promise.all(allowedRounds.map((round) =>
           fetch(`/api/student/results/${round}`, { signal: controller.signal, cache: 'no-store' })))
         if (controller.signal.aborted) return
         if (responses.some(({ status }) => status === 401)) {
@@ -55,7 +56,7 @@ function useAllRounds(demo: boolean) {
         for (const [index, response] of responses.entries()) {
           if (response.status === 404) continue
           if (!response.ok) throw new Error()
-          rounds.set(importRounds[index], await response.json() as StudentResults)
+          rounds.set(allowedRounds[index], await response.json() as StudentResults)
         }
         if (!controller.signal.aborted) setState({ status: 'ready', rounds })
       } catch {
@@ -64,7 +65,7 @@ function useAllRounds(demo: boolean) {
     }
     void load()
     return () => controller.abort()
-  }, [attempt, demo, expire])
+  }, [attempt, demo, expire, roundCount])
 
   return { state, retry: () => setAttempt((value) => value + 1) }
 }
@@ -230,7 +231,7 @@ function Trends({ rounds }: { rounds: Loaded }) {
 /** Authenticated results dashboard for the signed-in student's assigned team. */
 export function StudentResultsDashboard({ demo = false }: { demo?: boolean }) {
   const { session } = useAuth()
-  const { state, retry } = useAllRounds(demo)
+  const { state, retry } = useAllRounds(demo, session?.account.roundCount)
   const [selected, setSelected] = useState<number | null>(() => {
     if (!demo) return null
     try { const value = Number(sessionStorage.getItem(demoResultsPreference)); return demoRounds.includes(value) ? value : null } catch { return null }
@@ -273,7 +274,7 @@ export function StudentResultsDashboard({ demo = false }: { demo?: boolean }) {
       {rounds && rounds.size > 0 && round !== null && (
         <>
           <div role="group" aria-label="Simulation round" className="flex items-center gap-2 flex-wrap">
-            {(demo ? demoRounds : importRounds).map((value) => {
+            {(demo ? demoRounds : importRounds.filter((value) => !session?.account.roundCount || value <= session.account.roundCount)).map((value) => {
               const available = rounds.has(value)
               return (
                 <button

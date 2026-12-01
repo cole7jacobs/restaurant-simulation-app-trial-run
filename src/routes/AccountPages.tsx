@@ -5,6 +5,8 @@ import { PageHeader } from '../components/ui/PageHeader'
 import { MetricCard } from '../components/ui/MetricCard'
 import { Button } from '../components/ui/Button'
 import { useAuth, useProtectedData } from '../context/AuthContext'
+import { useProfessorSimulation, simulationQuery } from '../context/SimulationContext'
+import { SimulationManagement } from './professor/SimulationManagement'
 
 export function StudentAccountHome({ demo = false }: { demo?: boolean }) {
   return demo ? <StudentHomeContent demo data={{ team: { TeamID: -1, TeamName: 'Demo Bistro', FirmNumber: 1 } }} /> : <StudentHomeLive />
@@ -16,12 +18,14 @@ function StudentHomeLive() {
     TeamID: number
     TeamName: string
     FirmNumber: number | null
+    SimulationName: string
+    RoundCount: number
   } }>('/student/team')
 
   return <StudentHomeContent data={data} error={error} name={session?.account.name} />
 }
 
-function StudentHomeContent({ data, error, name, demo = false }: { data?: { team: { TeamID: number; TeamName: string; FirmNumber: number | null } }; error?: string; name?: string; demo?: boolean }) {
+function StudentHomeContent({ data, error, name, demo = false }: { data?: { team: { TeamID: number; TeamName: string; FirmNumber: number | null; SimulationName?: string; RoundCount?: number } }; error?: string; name?: string; demo?: boolean }) {
   const prefix = demo ? '/demo' : ''
   return (
     <div className="space-y-4">
@@ -36,6 +40,7 @@ function StudentHomeContent({ data, error, name, demo = false }: { data?: { team
           ) : (
             <MetricCard label="Firm" value={String(data.team.FirmNumber)} ticker />
           )}
+          {data.team.SimulationName && <MetricCard label="Simulation" value={data.team.SimulationName} subtext={`Q1–Q${data.team.RoundCount}`} />}
         </div>
       ) : (
         <Card>
@@ -122,11 +127,17 @@ function PresentationReset() {
 }
 
 function ProfessorAccountLive({ title, teamOnly }: { title: string; teamOnly: boolean }) {
-  const { teamId } = useParams()
-  const { data, error } = useProtectedData<{ submissions: Submission[] }>('/professor/submissions')
-  const rows = data?.submissions.filter((row) => !teamOnly || String(row.TeamID) === teamId)
+  const { selected } = useProfessorSimulation()
+  if (title === 'Professor Dashboard') return <><div className="mb-4"><PageHeader title={title} /></div><SimulationManagement /><div className="mt-4"><PresentationReset /></div></>
+  if (!selected) return <ProfessorAccountContent title={title} teamOnly={teamOnly} rows={[]} error="Create or select a simulation first." />
+  return <ProfessorSubmissions title={title} teamOnly={teamOnly} simulationId={selected.SimulationID} />
+}
 
-  return <><ProfessorAccountContent title={title} teamOnly={teamOnly} rows={rows} error={error} />{title === 'Professor Dashboard' && <div className="mt-4"><PresentationReset /></div>}</>
+function ProfessorSubmissions({ title, teamOnly, simulationId }: { title: string; teamOnly: boolean; simulationId: number }) {
+  const { teamId } = useParams()
+  const { data, error } = useProtectedData<{ submissions: Submission[] }>(`/professor/submissions?${simulationQuery(simulationId)}`)
+  const rows = data?.submissions.filter((row) => !teamOnly || String(row.TeamID) === teamId)
+  return <ProfessorAccountContent title={title} teamOnly={teamOnly} rows={rows} error={error} />
 }
 
 function ProfessorAccountContent({ title, teamOnly, rows, error, demo = false }: { title: string; teamOnly: boolean; rows?: Submission[]; error?: string; demo?: boolean }) {

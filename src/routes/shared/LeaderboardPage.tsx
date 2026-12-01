@@ -13,10 +13,12 @@ type State = ({ status: 'loading' } | { status: 'unavailable' } | { status: 'err
 const metrics: Metric[] = ['netIncome', 'revenue', 'operatingProfit']
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
-export function LeaderboardPage({ role, demo = false }: { role: 'student' | 'professor'; demo?: boolean }) {
+export function LeaderboardPage({ role, demo = false, simulationId, roundCount }: {
+  role: 'student' | 'professor'; demo?: boolean; simulationId?: number; roundCount?: number
+}) {
   const { session, expire } = useAuth()
   const preferenceKey = demo ? demoLeaderboardPreference : `sampleslice:leaderboard:${role}:${session?.account.userId ?? 'unknown'}`
-  const periods = demo ? demoRounds : importRounds
+  const periods = demo ? demoRounds : importRounds.filter((period) => !roundCount || period <= roundCount)
   const [preferences] = useState(() => {
     try {
       const stored = JSON.parse(sessionStorage.getItem(preferenceKey) ?? 'null') as { round?: unknown; metric?: unknown } | null
@@ -48,16 +50,18 @@ export function LeaderboardPage({ role, demo = false }: { role: 'student' | 'pro
           return
         }
         if (round === null) {
-          const responses = await Promise.all(importRounds.map((period) =>
-            fetch(`/api/${role}/leaderboard/${period}`, { signal: controller.signal, cache: 'no-store' })))
+          if (role === 'professor' && !simulationId) { setState({ status: 'unavailable', round: 1 }); return }
+          const responses = await Promise.all(periods.map((period) =>
+            fetch(`/api/${role}/leaderboard/${period}${role === 'professor' ? `?simulationId=${simulationId}` : ''}`, { signal: controller.signal, cache: 'no-store' })))
           if (controller.signal.aborted) return
           if (responses.some((response) => response.status === 401)) { expire(); return }
           if (responses.some((response) => !response.ok && response.status !== 404)) throw new Error()
-          const available = importRounds.filter((_, index) => responses[index].ok)
+          const available = periods.filter((_, index) => responses[index].ok)
           setRound(available.length ? Math.max(...available) : 1)
           return
         }
-        const response = await fetch(`/api/${role}/leaderboard/${round}`, { signal: controller.signal, cache: 'no-store' })
+        if (role === 'professor' && !simulationId) { setState({ status: 'unavailable', round }); return }
+        const response = await fetch(`/api/${role}/leaderboard/${round}${role === 'professor' ? `?simulationId=${simulationId}` : ''}`, { signal: controller.signal, cache: 'no-store' })
         if (controller.signal.aborted) return
         if (response.status === 401) { expire(); return }
         if (response.status === 404) { setState({ status: 'unavailable', round }); return }
@@ -70,7 +74,7 @@ export function LeaderboardPage({ role, demo = false }: { role: 'student' | 'pro
     }
     void load()
     return () => controller.abort()
-  }, [demo, role, round, attempt, expire])
+  }, [demo, role, round, attempt, expire, simulationId, roundCount])
 
   useEffect(() => {
     if (demo && round !== null) window.dispatchEvent(new CustomEvent('demo-current-quarter', { detail: round }))

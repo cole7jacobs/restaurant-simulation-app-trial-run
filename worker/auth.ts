@@ -7,7 +7,8 @@ import { Hono, type MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { studentDecisions } from './student-decisions'
-import { verifyPassword } from './password.mjs'
+import { hashPassword, verifyPassword } from './password.mjs'
+import { ownedSimulation, simulations } from './simulations'
 
 export type Account = {
   userId: number
@@ -15,18 +16,28 @@ export type Account = {
   role: 'student' | 'professor'
   teamId: number | null
   teamName: string | null
+  simulationId: number | null
+  simulationName: string | null
+  roundCount: number | null
 }
 
-export type AuthEnv = { Bindings: { DB: D1Database; PRESENTATION_HOST?: string }; Variables: { account: Account; expiresAt: number } }
+export type AuthEnv = { Bindings: {
+  DB: D1Database
+  PRESENTATION_HOST?: string
+  INSTRUCTOR_ACCESS_CODE?: string
+}; Variables: { account: Account; expiresAt: number } }
 
 const SESSION_AGE = 8 * 60 * 60
 const LOGIN_WINDOW = 300
 const COOKIE = '__Host-restaurant-session'
 const LOCAL_COOKIE = 'restaurant-local-session'
 const accountFields = `u.UserID AS userId, u.Name AS name, u.Role AS role,
-  t.TeamID AS teamId, t.TeamName AS teamName`
-const accountJoin = 'LEFT JOIN Team t ON t.TeamID = u.TeamID'
-const eligible = "((u.Role = 'student' AND t.TeamID IS NOT NULL) OR (u.Role = 'professor' AND u.TeamID IS NULL))"
+  t.TeamID AS teamId, t.TeamName AS teamName,
+  sim.SimulationID AS simulationId, sim.SimulationName AS simulationName, sim.RoundCount AS roundCount`
+const accountJoin = `LEFT JOIN Team t ON t.TeamID = u.TeamID
+  LEFT JOIN SimulationTeam st ON st.TeamID = t.TeamID
+  LEFT JOIN Simulation sim ON sim.SimulationID = st.SimulationID`
+const eligible = "((u.Role = 'student' AND t.TeamID IS NOT NULL AND sim.SimulationID IS NOT NULL) OR (u.Role = 'professor' AND u.TeamID IS NULL))"
 
 function hex(bytes: Uint8Array) {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -34,6 +45,15 @@ function hex(bytes: Uint8Array) {
 
 async function digest(value: string) {
   return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))))
+}
+
+async function sameSecret(provided: string, expected: string) {
+  const encoder = new TextEncoder()
+  const hashes = await Promise.all([provided, expected].map(async (value) =>
+    new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)))))
+  let difference = 0
+  for (let index = 0; index < hashes[0].length; index += 1) difference |= hashes[0][index] ^ hashes[1][index]
+  return difference === 0
 }
 
 function localHttp(url: URL) {
@@ -91,6 +111,58 @@ authRoutes.onError(() => new Response(JSON.stringify({ error: 'The service is te
   status: 503,
   headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
 }))
+
+authRoutes.post('/auth/register-professor', bodyLimit({
+  maxSize: 4096,
+  onError: (c) => c.json({ error: 'Request too large.' }, 413),
+}), async (c) => {
+  if (c.req.header('Content-Type')?.split(';')[0] !== 'application/json') {
+    return c.json({ error: 'Expected JSON.' }, 415)
+  }
+  if (!c.env.INSTRUCTOR_ACCESS_CODE) return c.json({ error: 'Professor registration is not configured.' }, 503)
+  const input = await c.req.json<Record<string, unknown>>().catch(() => null)
+  const name = typeof input?.name === 'string' ? input.name.trim() : ''
+  const email = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : ''
+  const password = typeof input?.password === 'string' ? input.password : ''
+  const confirmation = typeof input?.confirmPassword === 'string' ? input.confirmPassword : ''
+  const accessCode = typeof input?.accessCode === 'string' ? input.accessCode : ''
+  if (!name || name.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 100) {
+    return c.json({ error: 'Enter a name and valid email address.' }, 400)
+  }
+  if (password.length < 12 || password.length > 256 || password !== confirmation) {
+    return c.json({ error: 'Passwords must match and contain at least 12 characters.' }, 400)
+  }
+  const now = nowSeconds()
+  const ip = c.req.header('CF-Connecting-IP') ?? 'local'
+  const client = await digest(`register-professor:${ip}`)
+  const [, limit] = await c.env.DB.batch<{ Attempts: number }>([
+    c.env.DB.prepare('DELETE FROM LoginRateLimit WHERE ExpiresAt <= ?').bind(now),
+    c.env.DB.prepare(`INSERT INTO LoginRateLimit (ClientHash, ExpiresAt, Attempts) VALUES (?, ?, 1)
+      ON CONFLICT (ClientHash) DO UPDATE SET Attempts = MIN(Attempts + 1, 101)
+      RETURNING Attempts`).bind(client, now + LOGIN_WINDOW),
+  ])
+  if (limit.results.some(({ Attempts }) => Attempts > 8)) {
+    return c.json({ error: 'Too many attempts. Try again later.' }, 429, { 'Retry-After': String(LOGIN_WINDOW) })
+  }
+  if (!(await sameSecret(accessCode, c.env.INSTRUCTOR_ACCESS_CODE))) {
+    return c.json({ error: 'The instructor access code is invalid.' }, 403)
+  }
+  if (await c.env.DB.prepare('SELECT 1 FROM User WHERE Email = ? COLLATE NOCASE').bind(email).first()) {
+    return c.json({ error: 'An account with that email already exists.' }, 409)
+  }
+  const passwordHash = await hashPassword(password)
+  try {
+    const account = await c.env.DB.prepare(`
+      INSERT INTO User (Email, PasswordHash, Name, Role, TeamID)
+      VALUES (?, ?, ?, 'professor', NULL)
+      RETURNING UserID AS userId, Name AS name, Role AS role
+    `).bind(email, passwordHash, name).first<{ userId: number; name: string; role: 'professor' }>()
+    return c.json({ account: { ...account, teamId: null, teamName: null, simulationId: null,
+      simulationName: null, roundCount: null } }, 201)
+  } catch {
+    return c.json({ error: 'An account with that email already exists.' }, 409)
+  }
+})
 
 authRoutes.post('/auth/login', bodyLimit({
   maxSize: 4096,
@@ -165,7 +237,10 @@ authRoutes.get('/student/team/:teamId?', async (c) => {
   if (requested !== undefined && requested !== String(teamId)) {
     return c.json({ error: 'Access denied.' }, 403)
   }
-  const team = await c.env.DB.prepare('SELECT TeamID, TeamName, FirmNumber FROM Team WHERE TeamID = ?')
+  const team = await c.env.DB.prepare(`SELECT t.TeamID, t.TeamName, st.FirmNumber, st.SimulationID,
+    s.SimulationName, s.RoundCount, s.Status FROM Team t JOIN SimulationTeam st USING (TeamID)
+    JOIN Simulation s USING (SimulationID)
+    WHERE t.TeamID = ?`)
     .bind(teamId).first()
   return team ? c.json({ team }) : c.json({ error: 'Team unavailable.' }, 404)
 })
@@ -176,9 +251,11 @@ authRoutes.get('/student/results/:round', async (c) => {
   const teamId = c.get('account').teamId
   const db = c.env.DB
   const [metrics, menu] = await db.batch([
-    db.prepare(`SELECT m.* FROM TeamMetrics m JOIN SimulationResultImport USING (RoundNumber)
+    db.prepare(`SELECT m.* FROM TeamMetrics m JOIN SimulationTeam st USING (TeamID)
+      JOIN SimulationResultImportScoped imported
+        ON imported.SimulationID = st.SimulationID AND imported.RoundNumber = m.RoundNumber
       WHERE m.TeamID = ? AND m.RoundNumber = ?
-      AND EXISTS (SELECT 1 FROM json_each(TeamMapping) WHERE json_extract(value, '$[1]') = m.TeamID)`).bind(teamId, round),
+      AND EXISTS (SELECT 1 FROM json_each(imported.TeamMapping) WHERE json_extract(value, '$[1]') = m.TeamID)`).bind(teamId, round),
     db.prepare(`SELECT r.*, i.ItemName FROM MenuItemResult r JOIN MenuItem i USING (MenuItemID)
       WHERE r.TeamID = ? AND r.RoundNumber = ? ORDER BY r.ResultSlot`).bind(teamId, round),
   ])
@@ -188,13 +265,20 @@ authRoutes.get('/student/results/:round', async (c) => {
 
 authRoutes.use('/professor/*', requireSession, requireRole('professor'))
 authRoutes.route('/professor/leaderboard', leaderboard)
+authRoutes.route('/professor', simulations)
 authRoutes.route('/professor', professorRfi)
 authRoutes.route('/professor', professorImport)
 authRoutes.get('/professor/submissions', async (c) => {
+  const simulationId = Number(c.req.query('simulationId'))
+  if (!Number.isSafeInteger(simulationId) || simulationId < 1) return c.json({ error: 'Choose a simulation.' }, 400)
+  if (!(await ownedSimulation(c.env.DB, c.get('account').userId, simulationId))) {
+    return c.json({ error: 'Simulation not found.' }, 404)
+  }
   const { results } = await c.env.DB.prepare(`
     SELECT t.TeamID, t.TeamName, t.FirmNumber, d.RoundNumber, d.SubmittedAt
-    FROM Team t LEFT JOIN TeamDecision d USING (TeamID)
+    FROM SimulationTeam st JOIN Team t USING (TeamID) LEFT JOIN TeamDecision d USING (TeamID)
+    WHERE st.SimulationID = ?
     ORDER BY t.TeamName, t.TeamID, d.RoundNumber DESC
-  `).all()
+  `).bind(simulationId).all()
   return c.json({ submissions: results })
 })

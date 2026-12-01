@@ -6,6 +6,7 @@ import {
   type CatalogItem, type DecisionValues, type MenuSelection,
 } from '../shared/decisions'
 import { validateDecision } from '../shared/decision-validation'
+import { studentSimulation } from './simulations'
 
 const fields = [...decisionFields, ...reportFields].map(({ key }) => key)
 const columns = fields.join(', ')
@@ -23,6 +24,8 @@ studentDecisions.get('/decisions/:round', async (c) => {
   const round = Number(c.req.param('round'))
   if (!decisionRounds.includes(round)) return c.json({ error: 'Choose a decision round from Q2 through Q7.' }, 400)
   const { teamId } = c.get('account')
+  const simulation = await studentSimulation(c.env.DB, teamId)
+  if (!simulation || round > simulation.RoundCount) return c.json({ error: 'That round is not part of your simulation.' }, 404)
   const db = c.env.DB
   const [catalog, decision, menu] = await db.batch([
     db.prepare(catalogQuery),
@@ -52,6 +55,9 @@ studentDecisions.post('/decisions/:round', bodyLimit({ maxSize: 8192 }), async (
   }
   const { teamId } = c.get('account')
   const db = c.env.DB
+  const simulation = await studentSimulation(db, teamId)
+  if (!simulation || round > simulation.RoundCount) return c.json({ error: 'That round is not part of your simulation.' }, 404)
+  if (simulation.Status !== 'active') return c.json({ error: 'This simulation is archived and cannot be changed.' }, 409)
   const catalog = supportedCatalog((await db.prepare(catalogQuery).all<CatalogItem>()).results)
   const error = validateDecision(input, catalog, submit)
   if (error) return c.json({ error }, 400)

@@ -6,6 +6,7 @@ import { DarkModeToggle } from '../../components/ui/DarkModeToggle'
 import { SessionControls } from '../../components/ui/SessionControls'
 import { useAuth } from '../../context/AuthContext'
 import { DevPreviewBanner } from '../../components/ui/DevPreviewBanner'
+import { useProfessorSimulation } from '../../context/SimulationContext'
 
 const NAV_TABS = [
   { label: 'Home', to: '/professor/home' },
@@ -20,6 +21,7 @@ export function ProfessorLayout() {
   const { pathname } = useLocation()
   const demo = pathname.startsWith('/demo/')
   const teamReview = useMatch('/professor/team-review/:teamId')
+  const { simulations, selected, select, loading } = useProfessorSimulation()
   usePageTitle(teamReview ? 'Team Review' : NAV_TABS.find((t) => t.to === pathname.toLowerCase().replace(/^\/demo/, '').replace(/\/+$/, ''))?.label ?? 'Professor')
 
   return (
@@ -80,6 +82,22 @@ export function ProfessorLayout() {
 
       {/* Dev preview banner — hidden when not in preview mode */}
       {!demo && !session && <DevPreviewBanner />}
+
+      {!demo && session && <div className="border-b border-deep-green/15 bg-primary/10 dark:border-card/10">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-2">
+          <label className="flex items-center gap-2 text-sm font-semibold">Current simulation
+            <select aria-label="Current simulation" className="min-h-10 rounded border border-deep-green/30 bg-card px-3 py-2 dark:bg-dark-card"
+              disabled={loading || simulations.length === 0} value={selected?.SimulationID ?? ''}
+              onChange={(event) => select(Number(event.target.value))}>
+              {simulations.length === 0 && <option value="">No simulation selected</option>}
+              {simulations.map((simulation) => <option key={simulation.SimulationID} value={simulation.SimulationID}>
+                {simulation.SimulationName}{simulation.Status === 'archived' ? ' (Archived)' : ''}
+              </option>)}
+            </select>
+          </label>
+          {selected && <span className="text-sm">{selected.CreatedTeams}/{selected.TeamCount} teams · Q1–Q{selected.RoundCount}</span>}
+        </div>
+      </div>}
 
       {/* Page content */}
       <main id="main-content" tabIndex={-1} className="flex-1 max-w-6xl mx-auto w-full px-4 py-4 sm:py-5 focus:outline-none">

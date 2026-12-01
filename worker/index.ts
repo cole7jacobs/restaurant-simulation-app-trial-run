@@ -21,6 +21,7 @@ interface AssetFetcher {
 type Bindings = {
   ASSETS: AssetFetcher
   DB: D1Database
+  INSTRUCTOR_ACCESS_CODE?: string
 }
 
 const app = new Hono<{ Bindings: Bindings }>()
@@ -51,7 +52,8 @@ const CORE_TABLES = ['User', 'Team', 'TeamDecision', 'MenuItem', 'MenuItemDecisi
 
 // Tables from migrations 0002 to 0004 and the unique index from 0005.
 const REQUIRED_SCHEMA = [
-  ...CORE_TABLES, 'AuthSession', 'LoginRateLimit', 'SimulationResultImport', 'MenuItemResult',
+  ...CORE_TABLES, 'Simulation', 'SimulationTeam', 'AuthSession', 'LoginRateLimit', 'SimulationResultImport',
+  'SimulationResultImportScoped', 'MenuItemResult',
   'MenuItemDecisionUniqueItemPrep',
 ]
 

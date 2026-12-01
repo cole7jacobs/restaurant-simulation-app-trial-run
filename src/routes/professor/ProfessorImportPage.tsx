@@ -1,15 +1,17 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { useAuth } from '../../context/AuthContext'
 import { menuPreparations } from '../../../shared/decisions'
 import { importRounds, maxListingSize, type ImportPreview } from '../../../shared/results'
+import { simulationQuery, useProfessorSimulation } from '../../context/SimulationContext'
 
 const amount = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
 export function ProfessorImportPage() {
   const { expire } = useAuth()
+  const { selected } = useProfessorSimulation()
   const [round, setRound] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<ImportPreview | null>(null)
@@ -26,6 +28,10 @@ export function ProfessorImportPage() {
     setMessage('')
     setError('')
   }
+
+  useEffect(() => {
+    setRound(''); setFile(null); resetPreview()
+  }, [selected?.SimulationID]) // A simulation switch must invalidate file previews and confirmation tokens.
 
   function chooseFile(next: File | null) {
     resetPreview()
@@ -54,7 +60,8 @@ export function ProfessorImportPage() {
     }
     setBusy(true)
     try {
-      const response = await fetch(`/api/professor/import/${round}/${action}`, { method: 'POST', body: form })
+      if (!selected) { setError('Create or select a simulation first.'); return }
+      const response = await fetch(`/api/professor/import/${round}/${action}?${simulationQuery(selected.SimulationID)}`, { method: 'POST', body: form })
       if (response.status === 401) {
         expire()
         return
@@ -94,7 +101,7 @@ export function ProfessorImportPage() {
               <select className="min-h-11 w-full rounded border border-deep-green/30 bg-card/50 px-3 py-2 dark:bg-dark-card"
                 required value={round} onChange={(event) => { resetPreview(); setRound(event.target.value) }}>
                 <option value="">Choose round</option>
-                {importRounds.map((period) => <option key={period} value={period}>Q{period}</option>)}
+                {importRounds.filter((period) => !selected || period <= selected.RoundCount).map((period) => <option key={period} value={period}>Q{period}</option>)}
               </select>
             </label>
               <label
@@ -118,10 +125,11 @@ export function ProfessorImportPage() {
                 <Button type="button" size="sm" variant="outlined" onClick={() => chooseFile(null)}>Remove file</Button>
               </div>}
               <p className="text-sm">The period printed in the file must match the selected round.</p>
-              <Button type="submit" size="lg" disabled={busy || !round || !file}>Preview results</Button>
+              <Button type="submit" size="lg" disabled={busy || !round || !file || !selected}>Preview results</Button>
           </fieldset>
         </form>
       </Card>
+      {!selected && <p role="status">Create or select a simulation from Professor Home before importing results.</p>}
       {busy && <p role="status">Processing FR.LST…</p>}
       {error && <p role="alert" className="rounded border border-red-700 p-3 font-semibold text-red-800 dark:text-red-200">{error}</p>}
       {message && <p role="status" className="rounded border border-deep-green/40 p-3 font-semibold dark:border-card/40">{message}</p>}
